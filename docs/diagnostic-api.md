@@ -57,6 +57,10 @@ Invoke-RestMethod -Uri "$env:PICKCODE_BASE_URL/v1/diagnostics/status" -Headers $
 
 后台快照声明 `interaction_diagnostics_v2` 后，手机才上传以下扩展字段；只有 v1 能力时仍发送旧字段，待补报的失败摘要保留在本机：
 
+本地优化版本的交互读取响应增加 `operations`：按本页出现的 `deviceKey + operationId` 关联当前留存窗口，返回 `collectionFailed`、`snapshotRequestSucceeded`、`coreExecuteSucceeded`、`importFailed` 和固定 `errorCodes`。`evidenceScope=retained_window`；`platform=unknown` 表示现有上报未携带平台信息。布尔值仅表示留存窗口内是否有对应证据，不能把 `false` 理解为业务成功，也不能把快照请求或核心执行成功理解为最新采集成功。相同操作在不同分页可重复出现，调用方按设备和操作 ID 去重。
+
+识别复盘中 `learning.readinessReason` 为固定枚举：`READY`、`AI_DISABLED`、`LOGISTICS_DISABLED`、`CHANNEL_MISSING`、`CHANNEL_DISABLED`、`CREDENTIAL_MISSING`、`CHANNEL_INCOMPLETE`、`SERVICE_STOPPING`。它解释当前配置是否允许启动，不代表预算充足、模型可连接或规则已生效；具体运行结果仍须核对任务及证据。`STATION_EVIDENCE_MISSING` 表示站点两侧证据不完整，保留审核且不调用模型；新增有效证据后可重新审核。
+
 | 字段 | 取值与含义 |
 | --- | --- |
 | `operationId` | 每轮同步随机产生的 32 位小写十六进制 ID；请求、导入、阶段耗时、ACK 和同步汇总共享该值，不来自业务标识 |

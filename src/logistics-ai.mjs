@@ -71,9 +71,18 @@ export class LogisticsAiJobs {
     this.schedule();
   }
   ready() {
-    if (this.closed) return false;
+    return this.readinessReason() === 'READY';
+  }
+  readinessReason() {
+    if (this.closed) return 'SERVICE_STOPPING';
     const config = this.stations.aiConfig();
-    return !!(config.enabled && config.logisticsEnabled && config.channelEnabled && config.hasApiKey && config.channelId && config.channelName && config.baseUrl && config.model);
+    if (!config.enabled) return 'AI_DISABLED';
+    if (!config.logisticsEnabled) return 'LOGISTICS_DISABLED';
+    if (!config.channelId) return 'CHANNEL_MISSING';
+    if (!config.channelEnabled) return 'CHANNEL_DISABLED';
+    if (!config.hasApiKey) return 'CREDENTIAL_MISSING';
+    if (!config.channelName || !config.baseUrl || !config.model) return 'CHANNEL_INCOMPLETE';
+    return 'READY';
   }
   cached() { return this.db.prepare('SELECT data FROM shipments ORDER BY id LIMIT 10001').all().map(parse); }
   candidates() { return this.db.prepare('SELECT data FROM logistics_ai_candidates ORDER BY rowid DESC').all().map(parse)

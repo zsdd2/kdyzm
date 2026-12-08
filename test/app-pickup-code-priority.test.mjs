@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { useFixtureClock } from './support/fixture-clock.mjs';
 import assert from 'node:assert/strict';
 import '../app-source/pickcode/core/load-core.mjs';
 
@@ -84,6 +85,8 @@ function pickupCodeResult(result) {
 function pickupSource(result) {
   return pickupCodeResult(result).sources[0];
 }
+
+useFixtureClock(t + 7 * 86400000);
 
 test('taobao/jd/pdd all auto-bind a unique valid pickup code without station or arrival time', () => {
   for (const platform of ['taobao', 'jd', 'pdd']) {

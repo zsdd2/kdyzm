@@ -43,6 +43,25 @@ const report = (shipmentIds, revision = 1, state = 'unresolved') => ({ id: 'clie
   sourceId: 'local-source', observedAt: NOW, source: { station: '合成站点', carrier: '', waybillNo: '', pickupCode: '合成', occurredAt: null, fragment: '合成站点待取' },
   candidateShipmentIds: shipmentIds, reasonCodes: ['station_mismatch'] });
 
+test('waiting for station evidence does not count as an AI call and new review evidence reopens without bypassing retries', async t => {
+  let current = true;
+  const f = fixture(t, { analyze: () => ({ status: 'review', reasonCode: 'STATION_EVIDENCE_MISSING', aiInvoked: false }),
+    refreshAnalysis: () => current ? { status: 'review', reasonCode: 'STATION_EVIDENCE_MISSING' } : null });
+  const shipment = f.add({ logisticsState: 'ok' });
+  const reported = f.workflow.submit(report([shipment.id]), { deviceId: 'device' });
+  const task = f.workflow.save({ ...reported, retryCount: 3, status: 'ai_pending' });
+  await f.workflow.escalate(task);
+  const waiting = f.workflow.task(task.id);
+  assert.equal(waiting.status, 'review');
+  assert.equal(waiting.aiAttempts, 0);
+  assert.equal(f.workflow.reevaluate(waiting).status, 'review');
+  current = false;
+  const reopened = f.workflow.reevaluate(waiting);
+  assert.equal(reopened.status, 'ai_pending');
+  assert.equal(reopened.retryCount, 3);
+  assert.equal(reopened.reasonCode, 'REVIEW_EVIDENCE_CHANGED');
+});
+
 test('legacy report privacy migration retains progress, terminal decisions, attempts and AI review identities across retransmission', async t => {
   for (const status of ['pending', 'ai_running', 'review', 'resolved', 'ignored']) await t.test(status, async t => {
     const f = fixture(t), shipment = f.add({ logisticsState: 'ok' }), input = report([shipment.id]);

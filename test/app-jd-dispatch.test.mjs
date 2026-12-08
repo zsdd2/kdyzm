@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { useFixtureClock } from './support/fixture-clock.mjs';
 import assert from 'node:assert/strict';
 import '../app-source/pickcode/core/load-core.mjs';
 import { Store } from '../src/store.mjs';
@@ -9,7 +10,7 @@ import { parcelJourney } from '../app-source/pickcode/services/parcel-journey.js
 import { packageProgressMatches, shipmentProgress, summarizePackages } from '../app-source/pickcode/core/package-presentation.js';
 
 const KEY = readKey('ab'.repeat(32));
-const now = Date.now() - 1000;
+const now = Date.parse('2026-11-02T12:00:00+08:00');
 
 function client() {
   let state = '';
@@ -48,6 +49,8 @@ function jdResult() {
     ],
   };
 }
+
+useFixtureClock(now + 1000);
 
 test('家人组授权后新增无订单JD账号仍进入旧同步核心online.accounts', t => {
   const store = new Store({ key: KEY });

@@ -136,6 +136,9 @@ export class RecognitionWorkflow {
         reasonCode: /^[A-Z_]{1,80}$/.test(analysis.reasonCode || '') ? analysis.reasonCode : 'AI_REQUIRES_EVIDENCE',
         candidateIds: Array.isArray(analysis.candidateIds) ? analysis.candidateIds.filter(idText).slice(0, 20) : task.candidateIds });
     }
+    if (task.status === 'review' && task.target === 'station_match' && this.refreshAnalysis && !this.refreshAnalysis(task)) {
+      return this.save({ ...task, status: 'ai_pending', nextRetryAt: this.now(), reasonCode: 'REVIEW_EVIDENCE_CHANGED' });
+    }
     return task;
   }
   upsert(scope, problem, extras = {}) {
@@ -282,7 +285,7 @@ export class RecognitionWorkflow {
     if (task.sourceFingerprint !== fingerprint || task.evidenceVersion !== evidenceVersion) return;
     const disabled = result?.status === 'disabled';
     this.save({ ...task, status: disabled ? 'ai_pending' : result?.status === 'queued' ? 'ai_running' : 'review',
-      nextRetryAt: disabled ? this.now() + 5 * MINUTE : 0, aiAttempts: task.aiAttempts + (disabled ? 0 : 1),
+      nextRetryAt: disabled ? this.now() + 5 * MINUTE : 0, aiAttempts: task.aiAttempts + (disabled || result?.aiInvoked === false ? 0 : 1),
       reasonCode: /^[A-Z_]{1,80}$/.test(result?.reasonCode || '') ? result.reasonCode : disabled ? 'AI_DISABLED' : 'AI_REQUIRES_EVIDENCE',
       candidateIds: Array.isArray(result?.candidateIds) ? result.candidateIds.filter(idText).slice(0, 20) : [] });
   }

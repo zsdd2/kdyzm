@@ -10,7 +10,7 @@ import { StationAiJobs, STATION_SYSTEM } from '../src/station-ai.mjs';
 import { validateStationSuggestion } from '../src/station-text.mjs';
 import { AiAssistance } from '../src/ai-assistance.mjs';
 import { RecognitionWorkflow } from '../src/recognition-workflow.mjs';
-import { RecognitionAi, validateRecognitionSuggestion } from '../src/recognition-ai.mjs';
+import { RecognitionAi, validateRecognitionSuggestion, RECOGNITION_SYSTEM } from '../src/recognition-ai.mjs';
 
 const NOW = Date.parse('2026-11-10T10:00:00+08:00'), STATION = '合成幸福菜鸟驿站', FRAGMENT = `已交付给${STATION}`;
 const reply = value => ({ choices: [{ message: { content: JSON.stringify(value) } }] });
@@ -56,6 +56,43 @@ function fixture(t, { request, config = {} } = {}) {
   t.after(async () => { await adapter.close(); await daily.close(); await jobs.close(); await workflow.close(); assistance.close(); store.close(); });
   return { store, rules, stations, assistance, workflow, jobs, daily, adapter, account, calls, ingest, task, now };
 }
+
+test('station review waits for both station sides without spending AI budget, then resumes on new evidence', async t => {
+  const f = fixture(t, { request: input => reply({ version: 1, target: input.target, action: 'manual_check',
+    reasonCode: 'EVIDENCE_INSUFFICIENT', candidateId: '', requiresReview: true,
+    evidence: [{ sourceId: 'source-station', quote: STATION }] }) });
+  const shipment = f.ingest({ station: '' });
+  const task = f.task(shipment, 'station_match', { source: { station: STATION } });
+  const missing = await f.adapter.analyze(task);
+  assert.equal(missing.reasonCode, 'STATION_EVIDENCE_MISSING');
+  assert.equal(missing.aiInvoked, false);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.stations.aiConfig().usageToday, 0);
+  const originalView = f.store.shipmentView.bind(f.store);
+  f.store.shipmentView = value => ({ ...originalView(value), station: { rawName: STATION } });
+  const result = await f.adapter.analyze(task);
+  assert.equal(result.reasonCode, 'AI_REVIEW_REQUIRED');
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].candidates[0].id, 'candidate-1');
+  await f.adapter.analyze(task);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.store.shipment(shipment.id).station, '');
+});
+
+test('station prompt and validator share target restrictions and ignore conflicting projected stations', t => {
+  assert.match(RECOGNITION_SYSTEM, /station_match.*STATION_NAME_VARIANT.*EVIDENCE_INSUFFICIENT/u);
+  const f = fixture(t), shipment = f.ingest({ station: '幸福小区东门店' });
+  f.store.shipmentView = () => ({ station: { rawName: '幸福小区西门店' } });
+  const input = f.adapter.input(f.task(shipment, 'station_match', { source: { station: STATION } }), [{ shipment }]);
+  assert.equal(input.candidates.length, 0);
+});
+
+test('daily learning explains disabled logistics switch without exposing configuration', t => {
+  const f = fixture(t, { config: { logisticsEnabled: false } });
+  assert.equal(f.daily.summary().readinessReason, 'LOGISTICS_DISABLED');
+  assert.equal(f.daily.summary().enabled, false);
+  assert.doesNotMatch(JSON.stringify(f.daily.summary()), /example.com|synthetic|PRIVATE|apiKey/u);
+});
 
 test('recognition AI waits for three local retries and persists a review without changing source facts', async t => {
   const f = fixture(t), shipment = f.ingest(), task = f.task(shipment, 'event_time', { retryCount: 2 });

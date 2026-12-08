@@ -136,8 +136,26 @@ export function createInteractionDiagnostics({ now = Date.now, capacity = DEFAUL
       const resetRequired = (requestedWindowId !== undefined && requestedWindowId !== windowId) || effectiveAfter > lastSeq;
       const selected = (resetRequired ? events : events.filter(event => event.seq > effectiveAfter)).slice(0, limit);
       const nextCursor = selected.length === limit && selected.at(-1)?.seq < lastSeq ? selected.at(-1).seq : null;
+      const operations = [];
+      const keys = new Set();
+      for (const event of selected) {
+        if (!event.operationId || !event.deviceKey) continue;
+        const key = `${event.deviceKey}:${event.operationId}`;
+        if (keys.has(key)) continue;
+        keys.add(key);
+        const related = events.filter(item => item.operationId === event.operationId && item.deviceKey === event.deviceKey);
+        operations.push({ operationId: event.operationId, deviceKey: event.deviceKey,
+          evidenceScope: 'retained_window', platform: 'unknown',
+          collectionFailed: related.some(item => item.errorCode === 'collection_failed'),
+          snapshotRequestSucceeded: related.some(item => item.kind === 'snapshot' && item.phase === 'request' && ['success', 'not_modified', 'metadata_only'].includes(item.result)),
+          coreExecuteSucceeded: related.some(item => item.stage === 'core_execute' && item.result === 'success'),
+          importFailed: related.some(item => item.phase === 'import' && item.result === 'error'),
+          errorCodes: [...new Set(related.filter(item => item.result === 'error' && item.errorCode && item.errorCode !== 'none').map(item => item.errorCode))]
+        });
+      }
       return {
         events: selected.map(event => ({ ...event })),
+        operations,
         windowId,
         resetRequired,
         window: { firstSeq, lastSeq, retained: events.length, dropped, total },

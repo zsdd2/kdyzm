@@ -6,6 +6,27 @@ import { createService } from '../src/service.mjs';
 const KEY = 'ab'.repeat(32);
 const ADMIN = 'interaction-diagnostics-admin-token-0123456789';
 
+test('operation summaries distinguish failed collection from available snapshot without inferring success or platform', () => {
+  const ring = createInteractionDiagnostics({ capacity: 8 });
+  const operationId = 'c'.repeat(32);
+  ring.recordClient('first', [
+    { kind: 'sync_job', phase: 'sync', result: 'error', errorCode: 'collection_failed', operationId },
+    { kind: 'snapshot', phase: 'request', result: 'success', operationId },
+    { kind: 'sync_job', stage: 'core_execute', result: 'success', operationId }
+  ]);
+  ring.recordClient('second', [{ kind: 'snapshot', phase: 'import', result: 'error', errorCode: 'stage_failed', operationId }]);
+  const summary = ring.read({ limit: 1 }).operations[0];
+  assert.equal(summary.collectionFailed, true);
+  assert.equal(summary.snapshotRequestSucceeded, true);
+  assert.equal(summary.coreExecuteSucceeded, true);
+  assert.equal(summary.importFailed, false);
+  assert.equal(summary.platform, 'unknown');
+  assert.equal(summary.evidenceScope, 'retained_window');
+  assert.deepEqual(summary.errorCodes, ['collection_failed']);
+  assert.equal(ring.read().operations[1].importFailed, true);
+  assert.equal(ring.read().operations[1].snapshotRequestSucceeded, false);
+});
+
 test('correlated diagnostics strictly validate metadata and deduplicate retained failure summaries', () => {
   const ring = createInteractionDiagnostics();
   const summary = { kind: 'sync_job', phase: 'sync', result: 'error', operationId: 'a'.repeat(32), appBuild: 30202,

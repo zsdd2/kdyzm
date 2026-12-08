@@ -211,7 +211,7 @@ export class LogisticsDailyLearning {
   }
   summary() {
     const run = this.currentRunDay ? this.read(this.currentRunDay) : parse(this.db.prepare('SELECT data FROM logistics_daily_runs ORDER BY day DESC LIMIT 1').get());
-    const output = { enabled: this.ready(), timezone: 'Asia/Shanghai', hour: 3, nextRunAt: this.nextRunAt(), running: !!this.running,
+    const output = { enabled: this.ready(), readinessReason: this.closed ? 'SERVICE_STOPPING' : this.logisticsAi.readinessReason(), timezone: 'Asia/Shanghai', hour: 3, nextRunAt: this.nextRunAt(), running: !!this.running,
       timeFormatLearning: 'unsupported_requires_review', lastRun: null };
     if (!run) return output;
     const candidates = this.logisticsAi.candidates().filter(candidate => run.candidateIds.includes(candidate.id));
