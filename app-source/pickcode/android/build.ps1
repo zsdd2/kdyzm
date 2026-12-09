@@ -4,6 +4,14 @@ param(
     [string[]]$Tasks = @(':app:assembleDebug', ':app:testDebugUnitTest', ':app:lintDebug')
 )
 $ErrorActionPreference = 'Stop'
+if ([IO.Path]::DirectorySeparatorChar -eq '/') {
+    Push-Location $PSScriptRoot
+    try {
+        & bash ./gradlew @Tasks '--no-daemon'
+        if ($LASTEXITCODE -ne 0) { throw "Android verification failed (exit $LASTEXITCODE)." }
+    } finally { Pop-Location }
+    return
+}
 if (-not (Test-Path -LiteralPath (Join-Path $JavaRoot 'bin/java.exe'))) { throw "JDK 17 not found: $JavaRoot" }
 if (-not (Test-Path -LiteralPath (Join-Path $SdkRoot 'platforms/android-35/android.jar'))) { throw "Android SDK 35 not found: $SdkRoot" }
 $projectRoot = Split-Path -Parent $PSScriptRoot

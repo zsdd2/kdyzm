@@ -72,14 +72,23 @@ tasks.register('verifyBundledAssets') {
         def shared = rootProject.file('../core/pickcode-core.js')
         def logistics = rootProject.file('../server/src/logistics-rules.js')
         if (!bundle.isFile() || !core.isFile()) throw new GradleException('Run npm run build:h5 and npm run sync:android from the repository root first.')
-        def bundledFiles = fileTree('src/main/assets/app').files.findAll { it.isFile() }
-        def bundledBytes = bundledFiles.sum { it.length() } ?: 0
-        if (bundledFiles.size() > 2500) throw new GradleException("Bundled H5 assets contain ${bundledFiles.size()} files; expected at most 2500. Run npm run build:h5 and npm run sync:android again.")
-        if (bundledBytes > 128L * 1024 * 1024) throw new GradleException("Bundled H5 assets total ${bundledBytes} bytes; expected at most 128 MiB.")
+        project.exec {
+            commandLine 'node', rootProject.file('../scripts/check-build-budget.mjs'), 'assets', bundle.parentFile
+        }
         def expected = (logistics.getText('UTF-8') + '\n' + shared.getText('UTF-8')).getBytes('UTF-8')
         if (!java.util.Arrays.equals(core.bytes, expected)) throw new GradleException('Bundled core is stale; run npm run sync:android first.')
     }
 }
 tasks.configureEach { task ->
     if (task.name.matches('merge.*Assets')) task.dependsOn('verifyBundledAssets')
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def name = variant.name.capitalize()
+    def apkDir = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.APK.INSTANCE)
+    def budget = tasks.register("verify${name}ApkBudget", Exec) {
+        inputs.dir(apkDir)
+        commandLine 'node', rootProject.file('../scripts/check-build-budget.mjs'), 'apk', apkDir.get().asFile
+    }
+    tasks.matching { it.name == "assemble${name}" }.configureEach { dependsOn budget }
 }

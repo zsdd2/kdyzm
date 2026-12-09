@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "appSourcePolicy": null,
+  "files": [
+    {
+      "source": "cookie-extension/background.mjs",
+      "target": "cookie-extension/background.mjs",
+      "kind": "text",
+      "sha256": "77c9b2028c302204a78614ec9deaf80c8bcb2200147e01b81440a8c627d1020b"
+    },
+    {
+      "source": "cookie-extension/core.mjs",
+      "target": "cookie-extension/core.mjs",
+      "kind": "text",
+      "sha256": "da558c00a238eecb0f15414919f37725c3a8600c7ab3570af40b238aaf4a715a"
+    },
+    {
+      "source": "cookie-extension/family.mjs",
+      "target": "cookie-extension/family.mjs",
+      "kind": "text",
+      "sha256": "5679ec3a79ca5a4ba7c4f46c20d6c4e8506c7a6c968c446cee733b4b681839f1"
+    },
+    {
+      "source": "cookie-extension/icons.mjs",
+      "target": "cookie-extension/icons.mjs",
+      "kind": "text",
+      "sha256": "4f4fe6d4ce3313d3cf066e6493c19cc7fadec7529eace5233edca82fa1cb36d9"
+    },
+    {
+      "source": "cookie-extension/manifest.json",
+      "target": "cookie-extension/manifest.json",
+      "kind": "text",
+      "sha256": "ef22bfdd5fd44ad24ccf5768d3321f51b7856a94914aa458321a5779d56bbb98"
+    },
+    {
+      "source": "cookie-extension/options-model.mjs",
+      "target": "cookie-extension/options-model.mjs",
+      "kind": "text",
+      "sha256": "d59fc2c2bf48cead39b97ef73cffa6594f77e925ae7d4509f1e08d232b7e3558"
+    },
+    {
+      "source": "cookie-extension/options.css",
+      "target": "cookie-extension/options.css",
+      "kind": "text",
+      "sha256": "49fe7275ab8dae9d9b09702c5cc12ba4c68bd0bf4117ed0fa7d268dd806210d2"
+    },
+    {
+      "source": "cookie-extension/options.html",
+      "target": "cookie-extension/options.html",
+      "kind": "text",
+      "sha256": "54c251737089a2f3eaf1216cf19c03f47a8363a8276bddef01394bfb22e03345"
+    },
+    {
+      "source": "cookie-extension/options.mjs",
+      "target": "cookie-extension/options.mjs",
+      "kind": "text",
+      "sha256": "3c380138c9f15923a784088b0fff29b4989e9ac84faeb5b323824738f9f46eeb"
+    },
+    {
+      "source": "cookie-extension/README.md",
+      "target": "cookie-extension/README.md",
+      "kind": "text",
+      "sha256": "7b65a0af101aa2f1379177264b4abfe181672897b309fe56b6d1fbea55eb73d6"
+    },
+    {
+      "source": "cookie-extension/settings.mjs",
+      "target": "cookie-extension/settings.mjs",
+      "kind": "text",
+      "sha256": "a1e37de4f511783aa8df22a9bceed65fd673a78a877111f51b191779df6d29d6"
+    },
+    {
+      "source": "cookie-extension/sync-flow.mjs",
+      "target": "cookie-extension/sync-flow.mjs",
+      "kind": "text",
+      "sha256": "2ac5b44089b988f7d947a5e8c5eef472a40144633c8ba4e7cdbc897fd1c626e3"
+    },
+    {
+      "source": "docs/shared-sources.md",
+      "target": "docs/shared-sources.md",
+      "kind": "text",
+      "sha256": "a7832518a8b33c6396cad3523fd5c3dad2db9ad143c0d309b4c69a1a0a752d6d"
+    },
+    {
+      "source": "server/scripts/release-docs.mjs",
+      "target": "scripts/release-docs.mjs",
+      "kind": "text",
+      "sha256": "58457e12cd98504d7a213a2408dcd20b20389a4a0492da26f4e16272f8d6977b"
+    },
+    {
+      "source": "scripts/sync-shared.mjs",
+      "target": "scripts/sync-shared.mjs",
+      "kind": "text",
+      "sha256": "0171f3c2295294bb159b418477e3adc97e748002d4dac707b639af235380b4c9"
+    },
+    {
+      "source": "server/src/logistics-rules.js",
+      "target": "src/logistics-rules.js",
+      "kind": "text",
+      "sha256": "405875463fd34df27dac6b30fd523a632c2db73b5416be1e204c3ca151aca3a4"
+    },
+    {
+      "source": "server/test/release-docs.test.mjs",
+      "target": "test/release-docs.test.mjs",
+      "kind": "text",
+      "sha256": "0a4354f63a4cd1b87b660cec9c1e2ea17c99b6a64af69bb86c40c36561751b58"
+    },
+    {
+      "source": "tests/sync-shared.test.mjs",
+      "target": "test/sync-shared.test.mjs",
+      "kind": "text",
+      "sha256": "e7913dd5959ce8011fe819745b9cb4e4f2daf735e7e382084947277e3e87001c"
+    }
+  ]
+}

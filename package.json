@@ -7,6 +7,9 @@
     "node": ">=24.13.0"
   },
   "scripts": {
+    "sync:shared": "node scripts/sync-shared.mjs sync",
+    "check:shared": "node scripts/sync-shared.mjs check",
+    "docs:versions": "node scripts/release-docs.mjs --write",
     "start": "node src/main.mjs",
     "fixture": "node scripts/fixture.mjs",
     "test": "node --test test/*.test.mjs"

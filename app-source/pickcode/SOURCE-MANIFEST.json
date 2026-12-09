@@ -54,7 +54,9 @@
     "scripts/ai-server.mjs",
     "android/install.ps1",
     "docs/android-install.md",
-    "tests/build-assets.test.mjs"
+    "tests/build-assets.test.mjs",
+    "scripts/check-build-budget.mjs",
+    "tests/build-budget.test.mjs"
   ],
   "omittedFiles": [
     {
@@ -85,8 +87,8 @@
     },
     {
       "path": "android/app/build.gradle",
-      "size": 4069,
-      "sha256": "287287df9724e9c2b0eb0bedfb57ccc4db79357c8ebded962d95d980f67fc224"
+      "size": 4212,
+      "sha256": "f0ca328a132635cbb45f6d1a065e07c1175cec855f9398e583143c86b822533f"
     },
     {
       "path": "android/app/src/main/AndroidManifest.xml",
@@ -460,8 +462,8 @@
     },
     {
       "path": "android/build.ps1",
-      "size": 1845,
-      "sha256": "61c588bdb1beaef8cbcfedbf4116c76eaa6bc8bb91bf20536371e65900f7d8ed"
+      "size": 2121,
+      "sha256": "824bdbd0c63ec7f92b6bd184ea5b4964bbc1ddd6ade3a3040c72a43a84d7fbec"
     },
     {
       "path": "android/gradle.properties",
@@ -712,6 +714,11 @@
       "path": "scripts/ai-task.mjs",
       "size": 8687,
       "sha256": "6e6e6cf61987e1d01e2e86218d116db7bf48c6843915f92df20013884918e77b"
+    },
+    {
+      "path": "scripts/check-build-budget.mjs",
+      "size": 1539,
+      "sha256": "12ba009b2dac67175f55b26127f65581400457e609a762216c1e5cbdc162a7f8"
     },
     {
       "path": "scripts/check-policy.mjs",
@@ -1077,6 +1084,11 @@
       "path": "tests/build-assets.test.mjs",
       "size": 2315,
       "sha256": "b9c85473fe14257e66023989ca189e135e9145ce6c3e58ceea182722c0938cbf"
+    },
+    {
+      "path": "tests/build-budget.test.mjs",
+      "size": 1180,
+      "sha256": "07803ed82602b9f30366dfa325e6551e0cc1ccf9a0d1b2d0350a744e3c4233e4"
     },
     {
       "path": "uni.scss",
@@ -2646,14 +2658,14 @@
       "sha256": "26c0b8c374bec8340a39b78a0a4f425a57014bee25e72c5f4214ae9ed14fae9f"
     },
     {
-      "path": "README.md",
-      "size": 2054,
-      "sha256": "1b214f46ee26d354e048da18e778f6e0586a1bdda5343c0595190b4449cfd6ab"
-    },
-    {
       "path": ".gitignore",
       "size": 238,
       "sha256": "a79451400e9870b5bd80c847b91372e085a1e133e0c378d3a8cd3561e7cbf907"
+    },
+    {
+      "path": "README.md",
+      "size": 2048,
+      "sha256": "2fe021ea4640cbd6c1e526f35b6d717e0429d9d67bf69c54e52b5939a0926787"
     }
   ]
 }
