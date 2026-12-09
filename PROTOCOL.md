@@ -70,7 +70,7 @@
 
 订单新增可选字段 `tradeStatus`（平台交易枚举）、`orderDateSource`（`platform/unknown/legacy`）和 `firstSeenAt`（首次记录时间，缺失为0）。新订单没有真实下单日期时 `orderDate=0`，不得用同步时间代替。历史记录没有来源标识时按 `legacy` 展示待确认，保留原数值；以后采集到真实日期可以补正，已验证的日期保持稳定。旧App忽略附加字段仍可同步，但未知日期和历史筛选需要新版App正确展示。
 
-操作请求：`{operations:[{id,shipmentId,action,occurredAt,pickupCycleId?}]}`，action为`pick/restore/resumeAutoPickup/hide/unhide`，每批1–100条。响应`{appliedIds:[]}`。同设备同ID重放幂等；同ID不同内容返回409；越权批次整体失败。短信正文、解析字段和任意凭证不能经操作接口上行。
+操作请求：`{operations:[...]}`，每批1–100条。运单操作为`{id,shipmentId,action,occurredAt,pickupCycleId?}`，action仅为`pick/restore/resumeAutoPickup/hide/unhide`；订单日期操作为`{id,orderId,action:'setOrderDate',date,occurredAt}`，其中date为有效`YYYY-MM-DD`或null；过期订单恢复为`{id,orderId,action:'restoreExpiredOrder',anchorDate,occurredAt}`，其中anchorDate为有效`YYYY-MM-DD`。响应`{appliedIds:[]}`。同设备同ID重放幂等；同ID不同内容返回409；越权批次整体失败。短信正文、解析字段和任意凭证不能经操作接口上行。
 
 ### 固定身份与取件周期增量（兼容 v1）
 
