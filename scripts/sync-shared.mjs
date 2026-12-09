@@ -293,16 +293,24 @@ function assertNoUnexpectedFrozenAppFiles(targetRoot, knownSnapshot = null) {
 
 export function compareFrozenAppSource({ sourceRoot, targetRoot }) {
   const source = directoryRoot(sourceRoot, 'source root'), target = directoryRoot(targetRoot, 'target root');
+  const sourceManifest = readManifest(source).value;
+  const sourcePlan = createPlan(source, sourceManifest.appSourcePolicy);
+  const releaseManifest = readManifest(target).value;
   const snapshot = readAppSnapshot(target);
-  const differences = [];
-  for (const entry of snapshot.files) {
-    let sourceBytes;
-    try { sourceBytes = readRegularFile(source, entry.path, 'canonical app source'); }
-    catch { differences.push(entry.path); continue; }
-    const releaseBytes = readRegularFile(inside(target, 'app-source/pickcode', 'app snapshot root'), entry.path, 'frozen app snapshot');
-    if (contentHash(entry.path, sourceBytes) !== contentHash(entry.path, releaseBytes)) differences.push(entry.path);
+  const sourceFiles = new Map(sourcePlan.files.map(entry => [entry.target, entry.sha256]));
+  const releaseFiles = new Map();
+  for (const entry of releaseManifest.files) {
+    const bytes = readRegularFile(target, entry.target, 'release shared file');
+    releaseFiles.set(entry.target, contentHash(entry.target, bytes, entry.kind));
   }
-  return differences.sort();
+  const appRoot = inside(target, 'app-source/pickcode', 'app snapshot root');
+  for (const entry of snapshot.files) {
+    const targetPath = `app-source/pickcode/${entry.path}`;
+    const bytes = readRegularFile(appRoot, entry.path, 'frozen app snapshot');
+    releaseFiles.set(targetPath, contentHash(targetPath, bytes));
+  }
+  const paths = new Set([...sourceFiles.keys(), ...releaseFiles.keys()]);
+  return [...paths].filter(path => sourceFiles.get(path) !== releaseFiles.get(path)).sort();
 }
 
 export function refreshFrozenAppSnapshot({ targetRoot }) {

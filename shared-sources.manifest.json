@@ -78,7 +78,7 @@
       "source": "docs/shared-sources.md",
       "target": "docs/shared-sources.md",
       "kind": "text",
-      "sha256": "a7832518a8b33c6396cad3523fd5c3dad2db9ad143c0d309b4c69a1a0a752d6d"
+      "sha256": "0c91a5c6716d0a60e45871c029259586d30da4346906e37103fda2734c915075"
     },
     {
       "source": "server/scripts/release-docs.mjs",
@@ -90,7 +90,7 @@
       "source": "scripts/sync-shared.mjs",
       "target": "scripts/sync-shared.mjs",
       "kind": "text",
-      "sha256": "0171f3c2295294bb159b418477e3adc97e748002d4dac707b639af235380b4c9"
+      "sha256": "8ff85c8357766a3950b2b29d0602e034f6d2e23ab9e0eceb207670eec7947626"
     },
     {
       "source": "server/src/logistics-rules.js",
@@ -108,7 +108,7 @@
       "source": "tests/sync-shared.test.mjs",
       "target": "test/sync-shared.test.mjs",
       "kind": "text",
-      "sha256": "e7913dd5959ce8011fe819745b9cb4e4f2daf735e7e382084947277e3e87001c"
+      "sha256": "73575c6cdea6c47950b6bfe5fd474d1e0053cf5c5a211c21cf0ea0912b66de8f"
     }
   ]
 }

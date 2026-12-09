@@ -16,6 +16,15 @@ function write(rootDirectory, path, text) {
   writeFileSync(destination, text);
 }
 
+function setSharedHash(rootDirectory, path, text) {
+  const manifestPath = join(rootDirectory, 'shared-sources.manifest.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const entry = manifest.files.find(item => item.target === path);
+  assert.ok(entry, `missing shared manifest entry: ${path}`);
+  entry.sha256 = sha256(text.replace(/\r\n?/g, '\n'));
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
 function fixture(t) {
   const directory = mkdtempSync(join(tmpdir(), 'pickcode-shared-sync-'));
   const source = join(directory, 'canonical'), target = join(directory, 'release');
@@ -65,7 +74,9 @@ test('shared-only protects a pre-existing frozen App baseline during a one-time 
   const { source, target } = fixture(t);
   syncShared({ sourceRoot: source, targetRoot: target, sharedOnly: true });
   assert.equal(readFileSync(join(target, 'app-source/pickcode/pages/index.vue'), 'utf8'), '<template>frozen release baseline</template>\n');
-  assert.deepEqual(compareFrozenAppSource({ sourceRoot: source, targetRoot: target }), ['package.json', 'pages/index.vue']);
+  assert.deepEqual(compareFrozenAppSource({ sourceRoot: source, targetRoot: target }), [
+    'app-source/pickcode/package.json', 'app-source/pickcode/pages/index.vue'
+  ]);
   checkReleaseTarget({ targetRoot: target });
 });
 
@@ -106,6 +117,25 @@ test('sync refuses prior managed source deletions and untracked release App file
   write(source, 'cookie-extension/background.mjs', 'export const extension = true;\r\n');
   write(target, 'app-source/pickcode/pages/orphan.vue', '<template>orphan</template>\n');
   assert.throws(() => syncShared({ sourceRoot: source, targetRoot: target }), /untracked file in a managed directory/);
+});
+
+test('cross-tree comparison unions independently valid shared and App snapshots', t => {
+  const shared = fixture(t);
+  syncShared({ sourceRoot: shared.source, targetRoot: shared.target });
+  const targetCookie = 'export const extension = "release-version";\n';
+  write(shared.target, 'cookie-extension/background.mjs', targetCookie);
+  setSharedHash(shared.target, 'cookie-extension/background.mjs', targetCookie);
+  checkCanonicalSource({ sourceRoot: shared.source });
+  checkReleaseTarget({ targetRoot: shared.target });
+  assert.deepEqual(compareFrozenAppSource({ sourceRoot: shared.source, targetRoot: shared.target }), ['cookie-extension/background.mjs']);
+
+  const app = fixture(t);
+  syncShared({ sourceRoot: app.source, targetRoot: app.target });
+  write(app.source, 'pages/new-source-only.vue', '<template>new source file</template>\n');
+  syncShared({ sourceRoot: app.source, targetRoot: app.target, sharedOnly: true });
+  checkCanonicalSource({ sourceRoot: app.source });
+  checkReleaseTarget({ targetRoot: app.target });
+  assert.deepEqual(compareFrozenAppSource({ sourceRoot: app.source, targetRoot: app.target }), ['app-source/pickcode/pages/new-source-only.vue']);
 });
 
 test('this checkout has a current shared snapshot manifest', () => {
