@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "3.2.8",
+  "version": "3.2.9",
   "upstreamRepository": "https://github.com/SongZX0106/PickCode",
   "upstreamCommit": "07f9fed59122d7f2210a825aadedc2a913a83176",
   "note": "Production source snapshot with authorized downstream modifications; no private data or workflow history.",
@@ -53,7 +53,8 @@
     "scripts/ai-context.mjs",
     "scripts/ai-server.mjs",
     "android/install.ps1",
-    "docs/android-install.md"
+    "docs/android-install.md",
+    "tests/build-assets.test.mjs"
   ],
   "omittedFiles": [
     {
@@ -84,8 +85,8 @@
     },
     {
       "path": "android/app/build.gradle",
-      "size": 3561,
-      "sha256": "73b62d9934bddf7cf6bb9bae31942103b6ca9922dd0ea0bee1dc30ba3321acbf"
+      "size": 4069,
+      "sha256": "287287df9724e9c2b0eb0bedfb57ccc4db79357c8ebded962d95d980f67fc224"
     },
     {
       "path": "android/app/src/main/AndroidManifest.xml",
@@ -114,8 +115,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/AssistantStore.java",
-      "size": 15587,
-      "sha256": "d9115b3f236fffc1158127b6842a05d55f1c43b8f3554f86925fa4f2789856b6"
+      "size": 15596,
+      "sha256": "94b151fba2d12f6ac2481f82227ae64a82919913cf5ca145325dbc9e30002104"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/BackendRoutes.java",
@@ -139,8 +140,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/LargeWidgetProvider.java",
-      "size": 12297,
-      "sha256": "a4eec83c18ba500197749f299f75748da4b39a2ac39bd8dd261b6e7eea9a78e3"
+      "size": 12939,
+      "sha256": "169078c3890ab1b5e584b95ea17fd3f2723a0069bfb7726cdadff90b99449523"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/ListWidgetProvider.java",
@@ -149,8 +150,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/MainActivity.java",
-      "size": 44197,
-      "sha256": "229991ada37cd373051de2b16d9e118eb2f647081d79b7877a312dfe75ecc686"
+      "size": 44260,
+      "sha256": "a632ab00807bac4bea96b1880e29823332be6e569fb73193f0a7e170d78b4b2e"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineClient.java",
@@ -164,8 +165,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
-      "size": 101487,
-      "sha256": "64e43839b239cf1279843234b473ad2fd45ebf530601e71a063bc22e012ef07c"
+      "size": 101919,
+      "sha256": "1117b359fb698ae24bde2c4747db47020fe006115aae4e812f9dad0094f1cdd7"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
@@ -590,17 +591,17 @@
     {
       "path": "manifest.json",
       "size": 3241,
-      "sha256": "d91e3f6ea4adff8f42e901ebaf2a4608aa425d2ebb8b7f642794d16520165c02"
+      "sha256": "17c71af7b7e0012c64984f4c49cc50b2f80d2416a1c3e99070978bdba47d7881"
     },
     {
       "path": "package-lock.json",
       "size": 256607,
-      "sha256": "3c9e82e410a080c706c5d2938d16332fa3912e4e97b57910d7a219c2fe52d8a8"
+      "sha256": "7576e0cc66b07c83fa2177e76684f92a083dbf7e554e1bb0a040574aa6a88bfe"
     },
     {
       "path": "package.json",
       "size": 1727,
-      "sha256": "fabc0e0ef793c8d38230aad9aa85cbc4fc1ad2b6e6ae7a3b4a3680b021f453b2"
+      "sha256": "741488d86b31338977506123dcb061e830b02b27c6a9c6b3eca4d1f04cdb9ccc"
     },
     {
       "path": "pages.json",
@@ -654,8 +655,8 @@
     },
     {
       "path": "pages/my/match-rules.vue",
-      "size": 9614,
-      "sha256": "3fa48904d456599c73ee2557ae97d63ee48a0164cdafb486de92e8ba76d66bcd"
+      "size": 9623,
+      "sha256": "9bd46b92bb4388778dbed168a70c7dce0983a0955485f78f19379766f34ec3a7"
     },
     {
       "path": "pages/my/match-settings.vue",
@@ -729,8 +730,8 @@
     },
     {
       "path": "scripts/uni-build.mjs",
-      "size": 532,
-      "sha256": "89a03675ef79704f4acda352a80859e2a5f1743287acf015406aeb8ee788eee8"
+      "size": 1834,
+      "sha256": "e6ed0b0d184782c9562d405bfacfd102d658f2e2652d430e7bbfb92ddf91f513"
     },
     {
       "path": "scripts/verify.mjs",
@@ -1071,6 +1072,11 @@
       "path": "static/yizhan.png",
       "size": 9758,
       "sha256": "7af4349dd8436c92255098a5afb3904f7f962fdd049ebc766f6f192af66f6c65"
+    },
+    {
+      "path": "tests/build-assets.test.mjs",
+      "size": 2315,
+      "sha256": "b9c85473fe14257e66023989ca189e135e9145ce6c3e58ceea182722c0938cbf"
     },
     {
       "path": "uni.scss",

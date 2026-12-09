@@ -17,7 +17,7 @@
         </view>
       </view>
     </view>
-    <view class="empty-state" v-else-if="!loading && !loadError"><image src="/static/images/empty.png" mode="aspectFit" /><text>暂无匹配规则</text></view>
+    <view class="empty-state" v-else-if="!loading && !loadError"><image src="/static/images/parcel-outline.svg" mode="aspectFit" /><text>暂无匹配规则</text></view>
     <view v-if="loading" class="loading-hint">正在加载规则…</view>
 
     <view class="more-settings sf-surface">

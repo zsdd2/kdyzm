@@ -76,6 +76,19 @@ public final class LargeWidgetProvider extends SmallWidgetProvider {
     }
     @Override public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
+        if (!COLLECTION.equals(action) && !STATION_TOGGLE.equals(action) && !PLATFORM.equals(action)
+                && !PICKUP_PAGE.equals(action) && !ROAD_PAGE.equals(action) && !WidgetRenderer.PICK.equals(action)
+                && !WidgetRenderer.RECEIPT.equals(action) && !UNDO.equals(action)) { super.onReceive(context, intent); return; }
+        PendingResult pending = goAsync();
+        Context application = context.getApplicationContext();
+        Intent copied = new Intent(intent);
+        PickCodeApplication.IO.execute(() -> {
+            try { handleAction(application, copied); }
+            finally { if (pending != null) pending.finish(); }
+        });
+    }
+    private void handleAction(Context context, Intent intent) {
+        String action = intent.getAction();
         if (COLLECTION.equals(action)) { receiveCollection(context, intent); return; }
         if (STATION_TOGGLE.equals(action)) {
             int widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
@@ -93,9 +106,7 @@ public final class LargeWidgetProvider extends SmallWidgetProvider {
         if (!WidgetRenderer.PICK.equals(action) && !WidgetRenderer.RECEIPT.equals(action) && !UNDO.equals(action)) { super.onReceive(context, intent); return; }
         int widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
         if (!WidgetRenderer.isActiveWidget(context, widgetId, LargeWidgetProvider.class)) return;
-        PendingResult pending = goAsync();
-        PickCodeApplication.IO.execute(() -> {
-            try {
+        try {
                 AssistantStore store = AssistantStore.get(context);
                 synchronized (store) {
                     if (!WidgetRenderer.isActiveWidget(context, widgetId, LargeWidgetProvider.class)) return;
@@ -127,8 +138,7 @@ public final class LargeWidgetProvider extends SmallWidgetProvider {
                 WidgetRenderer.updateAll(context);
                 if (UNDO.equals(action)) OnlineSyncScheduler.refresh(context, false);
             } catch (Exception ignored) { WidgetRenderer.updateAll(context); }
-            finally { pending.finish(); }
-        });
+
     }
     /** The mutable fill-in cannot change the template's fixed widget identity or collection kind. */
     static int collectionWidgetId(Intent intent) {
@@ -177,7 +187,7 @@ public final class LargeWidgetProvider extends SmallWidgetProvider {
                 }
                 if (!WidgetRenderer.PICK.equals(action)) return;
             }
-            onReceive(context, new Intent(intent).setAction(action));
+            handleAction(context, new Intent(intent).setAction(action));
         } catch (Exception unavailable) { WidgetRenderer.updateAll(context); }
     }
     private static void scheduleUndoExpiry(Context context) {

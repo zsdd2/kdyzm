@@ -44,7 +44,7 @@ public final class MainActivity extends Activity {
     private static final int PICKUP_SAVE = 544;
     private static final Set<String> CORE_ACTIONS = new HashSet<>(Arrays.asList("snapshot", "migrate", "add", "update", "remove",
             "ignore", "restore", "saveRule", "deleteRule", "toggleRule", "settings", "clearTag", "migratePackages", "savePackage",
-            "removePackage", "restorePackage", "pickMembers", "assignPickedMembers", "pickShipments", "resumeAutoPickup", "setOrderDate", "linkSource", "unlinkSource", "resolveCode", "setStation", "resetStation", "refreshStations",
+            "removePackage", "restorePackage", "pickMembers", "assignPickedMembers", "pickShipments", "resumeAutoPickup", "setOrderDate", "restoreExpiredOrder", "linkSource", "unlinkSource", "resolveCode", "setStation", "resetStation", "refreshStations",
             "saveLogisticsRule", "toggleLogisticsRule", "deleteLogisticsRule", "resetLogisticsRules", "testLogisticsRule"));
     private static final Set<String> ONLINE_ACTIONS = new HashSet<>(Arrays.asList("bindOnline", "syncOnline", "refreshOrder", "unbindOnline", "previewPairing", "stationProposal"));
     private static final Set<String> UPDATE_ACTIONS = new HashSet<>(Arrays.asList("appUpdateStatus", "checkAppUpdate",
@@ -333,7 +333,7 @@ public final class MainActivity extends Activity {
             OnlineSyncScheduler.maybeEnhance(this, result);
         if (!"snapshot".equals(action)) WidgetRenderer.updateAll(this);
         if ("update".equals(action) || "pickMembers".equals(action) || "assignPickedMembers".equals(action)
-                || "pickShipments".equals(action) || "resumeAutoPickup".equals(action) || "setOrderDate".equals(action)
+                || "pickShipments".equals(action) || "resumeAutoPickup".equals(action) || "setOrderDate".equals(action) || "restoreExpiredOrder".equals(action)
                 || "removePackage".equals(action) || "restorePackage".equals(action))
             OnlineSyncScheduler.refresh(this, false);
         return result;

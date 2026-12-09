@@ -522,7 +522,7 @@ public final class OnlineSyncManager {
             JSONObject refreshed = store.snapshot().getJSONObject("online");
             jobs = authorizedJobs(safeJobs(refreshed.optJSONArray("jobs")), latest == null ? refreshed : latest);
             String jobError = jobsError(jobs);
-            JSONObject snapshot = store.dispatch("syncMeta", new JSONObject().put("bound", true)
+            JSONObject snapshot = store.dispatch("syncMeta", new JSONObject()
                     .put("jobs", jobs).put("lastSuccessAt", now).put("errorCode", jobError.isEmpty() ? "" : "collection_incomplete").put("error", jobError), operation);
             WidgetRenderer.updateAll(context);
             OnlineSyncScheduler.configureEnhancement(context, snapshot);
@@ -754,6 +754,11 @@ public final class OnlineSyncManager {
                         || !(date == JSONObject.NULL || date instanceof String && validDate((String) date)))
                     throw new OnlineClient.Failure("invalid_operation", "离线日期修改格式无效，已保留本地记录");
                 value.put("orderId", order).put("date", date);
+            } else if ("restoreExpiredOrder".equals(action)) {
+                String order = operation.optString("orderId"), anchor = operation.optString("anchorDate");
+                if (!order.matches("[0-9a-f]{32}") || !validDate(anchor))
+                    throw new OnlineClient.Failure("invalid_operation", "离线订单恢复格式无效，已保留本地记录");
+                value.put("orderId", order).put("anchorDate", anchor);
             } else {
                 String shipment = operation.optString("shipmentId");
                 if (!("pick".equals(action) || "restore".equals(action) || "resumeAutoPickup".equals(action) || "hide".equals(action) || "unhide".equals(action))

@@ -352,7 +352,7 @@ export function initStationAdmin({ api, notice }) {
   async function loadStations() {
     const data = await api('/v1/admin/stations'); state.stations = (data.stations || []).map(stationOf); state.loaded = true;
     if (!state.selectedId || !state.stations.some(station => station.id === state.selectedId)) state.selectedId = state.stations[0]?.id || '';
-    if (!state.draft || (!state.newStation && state.draft.id !== state.selectedId)) state.draft = state.selectedId ? cloneStation(currentStation()) : null;
+    if (!state.draft || (!state.newStation && (!state.dirty || state.draft.id !== state.selectedId))) state.draft = state.selectedId ? cloneStation(currentStation()) : null;
     renderDirectory(); renderDetail();
   }
 
@@ -630,8 +630,14 @@ export function initStationAdmin({ api, notice }) {
   guarded('ai-test', testAi);
   guarded('ai-clear-key', clearApiKey);
   get('station-form').addEventListener('submit', event => saveStation(event).catch(error => notice(error.message || '站点未保存。', true)));
-  get('station-name').addEventListener('input', () => { state.dirty = true; });
-  get('station-region').addEventListener('input', () => { state.dirty = true; });
+  const updateStationDraft = (field, value) => {
+    const draft = selectedOrDraft();
+    if (!draft) return;
+    draft[field] = value;
+    state.dirty = true;
+  };
+  get('station-name').addEventListener('input', event => updateStationDraft('name', event.target.value));
+  get('station-region').addEventListener('input', event => updateStationDraft('region', event.target.value));
   get('alias-add').addEventListener('click', () => { const draft = selectedOrDraft(); if (!draft) return; draft.aliases.push({ name: '', source: '手动', subLocation: '' }); state.dirty = true; renderAliases(); renderDirectory(); get('alias-list').querySelector('input')?.focus(); });
   get('station-enabled').addEventListener('click', () => { const draft = selectedOrDraft(); if (!draft) return; draft.enabled = !draft.enabled; state.dirty = true; renderDetail(); });
   get('verify-station').addEventListener('click', verifyStation);

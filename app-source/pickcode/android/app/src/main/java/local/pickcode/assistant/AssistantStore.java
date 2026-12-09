@@ -159,7 +159,6 @@ public final class AssistantStore extends SQLiteOpenHelper {
         measure(observer, "database_read", () -> { db.beginTransaction(); return null; });
         JSONObject result;
         DisplayCache nextDisplay;
-        boolean projectionReusable;
         try {
             String state = measure(observer, "database_read", () -> scalarText(db,
                     "SELECT COALESCE((SELECT payload FROM assistant_state WHERE id=1),'')"));
@@ -177,7 +176,6 @@ public final class AssistantStore extends SQLiteOpenHelper {
                 output = measure(observer, "json", () -> new JSONObject(ingested));
             }
             result = output.getJSONObject("result");
-            projectionReusable = state.isEmpty() || !"snapshot".equals(action);
             long revision = 1;
             try (Cursor previous = db.rawQuery("SELECT revision FROM assistant_display WHERE id=1", null)) {
                 if (previous.moveToFirst()) revision = previous.getLong(0) + 1;
@@ -186,7 +184,8 @@ public final class AssistantStore extends SQLiteOpenHelper {
             nextDisplay = measure(observer, "projection", () -> displayValue(result, nextRevision));
             final JSONObject committedOutput = output;
             measure(observer, "persistence", () -> {
-                if (state.isEmpty() || !"snapshot".equals(action)) {
+                // Persist snapshot normalization only when it changes the state behind the display.
+                if (!"snapshot".equals(action) || !state.equals(committedOutput.getJSONObject("state").toString())) {
                     ContentValues values = new ContentValues(); values.put("id", 1);
                     values.put("payload", committedOutput.getJSONObject("state").toString());
                     db.replaceOrThrow("assistant_state", null, values);
@@ -205,7 +204,7 @@ public final class AssistantStore extends SQLiteOpenHelper {
             displayCache = nextDisplay;
             snapshotCache = nextDisplay.snapshot;
             snapshotCachedAt = android.os.SystemClock.elapsedRealtime();
-            projectionAt = projectionReusable ? System.currentTimeMillis() : 0;
+            projectionAt = System.currentTimeMillis();
         }
         return result;
     }
