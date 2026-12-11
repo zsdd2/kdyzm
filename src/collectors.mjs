@@ -880,7 +880,7 @@ function jdOrderKind(order) {
   if (Number(order.statusInfo?.orderState) !== 18 && arrivalEvidence(status)
     && !/已完成|已取消|已关闭|交易关闭|退款/.test(status)) return 'in_transit';
   if (Number(order.statusInfo?.orderState) === 18 || /已完成|已签收|已取消|已关闭|交易关闭|待付款|待支付|未付款|全额退款|退款完成|已退款/.test(status)) return 'skip';
-  if (/待发货|等待发货|等待卖家发货|等待出库|正在出库/.test(status)) return 'to_ship';
+  if (status === '商品出库' || /待发货|等待发货|等待卖家发货|等待出库|正在出库/.test(status)) return 'to_ship';
   if (/待收货|等待收货|已发货|等待揽收|运输中|派送中|派件中|待签收|待取件|待自提/.test(status)) return 'in_transit';
   return 'skip';
 }

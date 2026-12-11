@@ -82,6 +82,20 @@ test('JD empty logistics retains a valid no-code order and does not invent a way
   assert.equal(result.logisticsFailures[0].state, 'unavailable');
 });
 
+test('JD collects 商品出库 orders and retries logistics when the first lookup has no waybill', async () => {
+  const outbound = order('outbound', '商品出库');
+  const account = { platform: 'jd' };
+  const initial = await createCollector({ now, fetchImpl: network([outbound]) })(account, 'thor=FAKE');
+  assert.deepEqual(initial.orders.map(o => o.orderStatus), ['商品出库']);
+  assert.deepEqual(initial.shipments, []);
+  assert.equal(initial.logisticsFailures[0]?.platformOrderId, 'outbound');
+
+  const details = { outbound: tracking(parcel('JD-OUTBOUND', '运输中')) };
+  const collect = createCollector({ now, fetchImpl: network([outbound], details) });
+  const retry = await collect(account, 'thor=FAKE', { knownOrders: initial.orders });
+  assert.deepEqual(retry.shipments.map(s => [s.platformOrderId, s.waybillNo, s.status]), [['outbound', 'JD-OUTBOUND', 'transit']]);
+});
+
 test('JD pending warehouse orders discover preassigned waybills before the list changes to shipped', async () => {
   for (const state of ['待发货', '等待出库', '正在出库']) {
     for (const existing of [false, true]) {
