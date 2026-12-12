@@ -77,7 +77,7 @@
       "source": "android/app/build.gradle",
       "target": "app-source/pickcode/android/app/build.gradle",
       "kind": "text",
-      "sha256": "1dad06c2c04d9c8c2898afcdd2c9087ce60faba7e8c8e34b9bd29535ce2f12f6"
+      "sha256": "45db5a02209b5944a4cbbd3ba2a8e137de91918bbbf842f9fcea4b31011831ba"
     },
     {
       "source": "android/app/src/main/AndroidManifest.xml",
@@ -197,7 +197,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
       "kind": "text",
-      "sha256": "a676eadb979721a5ec6e84a42e20e15ff301330c85c9815a7adeebd8c78c26f3"
+      "sha256": "9504e92f9ac6f9cd1530d4119ce0c3a63260d6d0464329f85efb17c2038c8229"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
@@ -695,7 +695,7 @@
       "source": "core/pickcode-core.js",
       "target": "app-source/pickcode/core/pickcode-core.js",
       "kind": "text",
-      "sha256": "b9f0527b08359a0521482ff6479a3c837f16f4ac7ddb070ca4dec304fff915d0"
+      "sha256": "8e15b62e835df6d2f168ea9b17cacfa7733f853966d084dcaf01098119ccf7b1"
     },
     {
       "source": "docs/android-install.md",
@@ -731,19 +731,19 @@
       "source": "manifest.json",
       "target": "app-source/pickcode/manifest.json",
       "kind": "text",
-      "sha256": "502f3ee478871a05de55c85960d24477bc6b9262b058a3dd309b7f19f505b9b3"
+      "sha256": "5f0e8796bda562847313d8197ffd0250058391a81705caaa0c2dae944b711b02"
     },
     {
       "source": "package-lock.json",
       "target": "app-source/pickcode/package-lock.json",
       "kind": "text",
-      "sha256": "443e6ee7470c87de6e0bd49315848178c9d38067cb3f258ac978411cdc5a9537"
+      "sha256": "8b9e9eb6ec989e0b22c7c931574b260b17485d6dd93455a272974765be05ad1a"
     },
     {
       "source": "package.json",
       "target": "app-source/pickcode/package.json",
       "kind": "text",
-      "sha256": "03bf159ad242630ad257c9ff1b5bfee13cb23605e846a3261e8f273c4219957e"
+      "sha256": "70fdb3cf339dee7a00a72c867a69e43d5413a92dfa42d0fdbbbdbefb62501b48"
     },
     {
       "source": "pages.json",
@@ -821,7 +821,7 @@
       "source": "pages/my/online-accounts.vue",
       "target": "app-source/pickcode/pages/my/online-accounts.vue",
       "kind": "text",
-      "sha256": "1e0ec9202ed95fe66dabf953c0ba47792fbd888d82e2a4adff8580e4105d3ee9"
+      "sha256": "fd7ad212c1e693e335cdf739d9c26cc9d840ebfdcf97d68f2d89af604492a1f6"
     },
     {
       "source": "pages/packages/edit.vue",
@@ -935,7 +935,7 @@
       "source": "services/assistant.js",
       "target": "app-source/pickcode/services/assistant.js",
       "kind": "text",
-      "sha256": "e355559d22d33abf1cfda394860c96a6c102bc74476d3ea1ad22e9ade374dd57"
+      "sha256": "6d9aad8cece0cbc1c6585fdfe50c11fef4dea5588bb02d989c8058c7da6e2a55"
     },
     {
       "source": "services/item-patch.js",

@@ -14,13 +14,16 @@ Invoke-RestMethod -Uri "$env:PICKCODE_BASE_URL/v1/diagnostics/status" -Headers $
 | 方法与路径 | 用途 |
 | --- | --- |
 | `GET /v1/diagnostics/status` | 版本、服务器时间、只读范围、`expiresAt: null` |
-| `GET /v1/diagnostics/accounts` | 账号标识、平台、采集状态 |
+| `GET /v1/diagnostics/accounts` | 账号标识、平台、最近完整成功时间、下次常规采集 `nextSyncAt` 与单查计划 `schedule.nextDetailAt` |
 | `GET /v1/diagnostics/orders` | 按 `query`（标题/订单标识）、`platform`、`accountId` 查询订单 |
 | `GET /v1/diagnostics/orders/:id` | 规范订单 ID 对应的时间字段、来源、精度、包裹、完整已保存物流与相关异常 |
 | `GET /v1/diagnostics/recognition-tasks` | 异常任务、重试进度 |
 | `GET /v1/diagnostics/recognition-review` | 每日复盘、规则版本、学习结果；只读，不触发学习 |
 | `GET /v1/diagnostics/station-feedback` | 人工站点反馈、候选分析次数、规则版本与领取位置的脱敏结构标记 |
 | `GET /v1/diagnostics/interactions` | 读取进程内交互诊断事件环形缓冲区 |
+
+账号的 `schedule.today.routine`、`schedule.today.targeted` 分别统计北京时间当日启动的自动常规采集轮数和单查次数。
+单查计划为 0 表示无待执行单查。次数不含手动任务，不代表平台 HTTP 请求数或识别成功次数。
 
 订单列表使用 `limit`（默认 30，1–100）和 `after`（默认 0）。按响应 `nextCursor` 继续读取，直到为 `null`，筛选结果为空也可能有下一页。复盘接口默认 100 条，分页方式相同。订单详情返回数据库实际保留的物流记录，`logisticsTruncated` 表示上游或持久化阶段已截断，不代表接口可以恢复未保存的数据。未知时间保持 0/unknown，不用采集时间代替。
 

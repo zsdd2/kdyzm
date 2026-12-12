@@ -31,7 +31,7 @@ async function setup(t, collector = async () => result()) {
   return { service, request, account, bind, sync, settle, advance: value => { now += value; } };
 }
 
-test('conditional HTTP sync skips fresh data through the exact thirty-minute boundary and advertises capability', async t => {
+test('night foreground HTTP sync skips fresh data through the exact one-hour boundary and advertises capability', async t => {
   const calls = [];
   const { account, bind, sync, request, advance, settle } = await setup(t, async value => { calls.push(value.id); return result(); });
   const a = account('fresh', { lastFullSuccessAt: START });
@@ -39,7 +39,8 @@ test('conditional HTTP sync skips fresh data through the exact thirty-minute bou
   const snapshot = await request('/v1/snapshot', { token: device.token });
   assert.equal(snapshot.status, 200);
   assert.ok(snapshot.data.capabilities.includes('conditionalSync'));
-  for (const elapsed of [0, 30 * MINUTE]) {
+  assert.equal(snapshot.data.accounts[0].nextSyncAt, START + 6 * 60 * MINUTE);
+  for (const elapsed of [0, 60 * MINUTE]) {
     advance(elapsed);
     const response = await sync(device.token);
     assert.equal(response.status, 202);
@@ -54,13 +55,26 @@ test('conditional HTTP sync skips fresh data through the exact thirty-minute bou
   assert.deepEqual((await sync(device.token)).data.jobs, [], 'the completed full result must immediately make another automatic request a no-op');
 });
 
+test('daytime HTTP foreground waits for the scheduled collection and five minutes of grace', async t => {
+  const { account, bind, sync, advance, settle } = await setup(t);
+  const due = START + 9 * 60 * MINUTE;
+  const a = account('on-plan', { lastFullSuccessAt: START, nextSyncAt: due });
+  const device = bind([a.id]);
+  advance(due - START + 5 * MINUTE - 1);
+  assert.deepEqual((await sync(device.token)).data.jobs, []);
+  advance(1);
+  assert.equal((await sync(device.token)).data.jobs.length, 1);
+  await settle();
+  assert.deepEqual((await sync(device.token)).data.jobs, []);
+});
+
 test('conditional HTTP sync collects only stale authorized enabled accounts, including unknown or future success times', async t => {
   const calls = [];
   const { account, bind, sync, settle } = await setup(t, async value => { calls.push(value.id); return result(); });
   const accounts = [
     account('fresh', { lastFullSuccessAt: START - MINUTE }),
-    account('boundary', { lastFullSuccessAt: START - 30 * MINUTE }),
-    account('stale', { lastFullSuccessAt: START - 30 * MINUTE - 1 }),
+    account('boundary', { lastFullSuccessAt: START - 60 * MINUTE }),
+    account('stale', { lastFullSuccessAt: START - 60 * MINUTE - 1 }),
     account('never', { lastFullSuccessAt: 0, lastSuccessAt: START }),
     account('future', { lastFullSuccessAt: START + MINUTE }),
     account('invalid', { lastFullSuccessAt: 'invalid' }),

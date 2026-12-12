@@ -5,7 +5,21 @@ import vm from 'node:vm';
 import { createServerClock, syncStatus } from '../public/sync-status.js';
 
 const NOW = 1_800_000_000_000;
-const account = (job, platform = 'taobao') => ({ id: 'a', familyId: 'f', familyName: '我', label: platform === 'jd' ? '我的京东' : '我的淘宝', platform, status: 'ok', enabled: true, intervalMinutes: 60, syncJob: job });
+const account = (job, platform = 'taobao') => ({
+  id: 'a',
+  familyId: 'f',
+  familyName: '我',
+  label: platform === 'jd' ? '我的京东' : '我的淘宝',
+  platform,
+  status: 'ok',
+  enabled: true,
+  nextSyncAt: NOW + 60_000,
+  schedule: {
+    nextDetailAt: NOW + 30_000,
+    today: { routine: 2, targeted: 1 },
+  },
+  syncJob: job,
+});
 
 test('continuous logistics status counts query tasks, explains automatic retry, and ignores unsafe progress', () => {
   const active = syncStatus(account({ state: 'running', continuation: true, logisticsProgress: { total: 8, completed: 3 } }), NOW);
@@ -40,6 +54,18 @@ test('JD accounts use explicit platform labels in account rows and family scope 
   assert.match(scopeDetails.textContent, /京东 · 我的京东/);
   const platformHtml = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(platformHtml, /<option value="jd">京东<\/option>/);
+});
+
+test('account rows show the next planned collection and today totals without the legacy interval control', async () => {
+  const page = await browser();
+  await page.login();
+  const row = page.elements.get('accounts').children[0];
+  const meta = row.children[1].textContent;
+  assert.match(meta, /下次采集/);
+  assert.match(meta, /单独查件/);
+  assert.match(meta, /今日自动采集 2 次，单独查件 1 次/);
+  const settingsHtml = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(settingsHtml, /\bid="interval"/);
 });
 
 test('rejected cooldown does not promise execution and completed jobs retain partial and platform failures', () => {

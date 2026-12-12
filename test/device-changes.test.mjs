@@ -10,10 +10,10 @@ const FIXED_NOW = Date.parse('2026-12-12T09:05:00+08:00');
 const HOUR = 3600000;
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 
-async function fixture(t) {
+async function fixture(t, collector) {
   let now = FIXED_NOW;
   const service = createService({ encryptionKey: randomBytes(32).toString('hex'),
-    adminToken: randomBytes(24).toString('hex'), scheduler: false, fixture: true, now: () => now });
+    adminToken: randomBytes(24).toString('hex'), scheduler: false, fixture: true, now: () => now, collector });
   await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
   t.after(() => service.close());
   const store = service.store;
@@ -36,7 +36,29 @@ async function fixture(t) {
     parcel.logisticsEvents.unshift({ time: now, timePrecision: 'second', description });
     store.importResult(account.id, { orders: [order], shipments: [parcel] });
   };
-  return { service, device, read, get, change, replay: () => store.importResult(account.id, initial), set: time => { now = time; } };
+  return { service, device, account, initial, read, get, change, replay: () => store.importResult(account.id, initial), set: time => { now = time; } };
+}
+
+for (const streamed of [true, false]) {
+  test(`dispatch status wakes an authorized subscriber with identical waybill evidence (streamed: ${streamed})`, async t => {
+    const f = await fixture(t, async (_account, _cookie, { onProgress }) => {
+      const orders = [{ ...f.initial.orders[0], orderStatus: '派送中' }];
+      if (streamed) onProgress({ orders });
+      return { orders, shipments: [f.initial.shipments[0]] };
+    });
+    const first = await f.read();
+    const pending = await fetch(`http://127.0.0.1:${f.service.server.address().port}/v1/device/changes`, {
+      headers: { Authorization: `Bearer ${f.device.token}`, 'X-PickCode-Version': first.dataVersion },
+      signal: AbortSignal.timeout(3000)
+    });
+    await f.service.requestSync(f.account.id);
+    assert.deepEqual(await pending.json(), { changed: true });
+    const updated = await f.read();
+    assert.equal(updated.orders.find(order => order.platformOrderId === 'test-0').orderStatus, '派送中');
+    assert.equal(f.service.store.importResult(f.account.id, {
+      orders: [{ ...f.initial.orders[0], orderStatus: '派送中' }], shipments: [f.initial.shipments[0]]
+    }).changes.length, 0);
+  });
 }
 
 test('compact response sends only the changed waybill with its parent and history, with isolated baselines', async t => {
@@ -107,6 +129,52 @@ test('device route coalesces changes, omits private data and suppresses revoked,
   assert.deepEqual(await revoked.json(), {});
 });
 
+test('urgent sync changes reach the device even when station recognition fails', async t => {
+  let now = FIXED_NOW;
+  const order = { platformOrderId: 'immediate-order', title: '即时提醒测试' };
+  const shipment = description => ({
+    platformOrderId: order.platformOrderId, waybillNo: 'JD-IMMEDIATE-001', status: 'transit',
+    logisticsState: 'ok', logisticsCheckedAt: now,
+    logisticsEvents: [{ time: now, timePrecision: 'second', description }]
+  });
+  const service = createService({
+    encryptionKey: randomBytes(32).toString('hex'),
+    adminToken: randomBytes(24).toString('hex'),
+    collector: async () => ({ orders: [order], shipments: [shipment('快递员正在为您派件')] }),
+    fixture: true,
+    now: () => now,
+    scheduler: false
+  });
+  await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
+  t.after(() => service.close());
+  const account = service.store.saveAccount({ platform: 'jd', label: 'fixture', cookie: 'SYNTHETIC' }, undefined, true);
+  service.store.importResult(account.id, { orders: [order], shipments: [shipment('运输中')] });
+  const device = service.store.redeem(service.store.createPairing([account.id]).code, 'fixture');
+  const origin = `http://127.0.0.1:${service.server.address().port}`;
+  const headers = { Authorization: `Bearer ${device.token}` };
+  const read = () => fetch(`${origin}/v1/snapshot?view=compact`, { headers }).then(response => response.json());
+  const first = await read();
+  const waiting = await fetch(`${origin}/v1/device/changes`, {
+    headers: { ...headers, 'X-PickCode-Version': first.dataVersion }, signal: AbortSignal.timeout(3000)
+  });
+  let recognitionAttempted = false;
+  service.store.refreshStationRecognition = () => {
+    recognitionAttempted = true;
+    throw new Error('fixture: station recognition unavailable');
+  };
+  now++;
+  await service.requestSync(account.id);
+  assert.equal(recognitionAttempted, true);
+  assert.deepEqual(await waiting.json(), { changed: true });
+  const updated = await read();
+  assert.notEqual(updated.dataVersion, first.dataVersion);
+  assert.equal(updated.shipments[0].logisticsDetails.logisticsEvents[0].description, '快递员正在为您派件');
+  service.store.updateAccount(account.id, { nextSyncAt: now + HOUR });
+  const metadata = await fetch(`${origin}/v1/snapshot?view=compact&dataVersion=${updated.dataVersion}`, { headers }).then(r => r.json());
+  assert.equal(metadata.metadataOnly, true);
+  assert.equal(metadata.accounts[0].nextSyncAt, now + HOUR);
+});
+
 test('no hourly scan without listeners; no response to unchanged checks; a closed request retires', async () => {
   let now = FIXED_NOW, scans = 0;
   const version = 'a'.repeat(64);
@@ -122,6 +190,65 @@ test('no hourly scan without listeners; no response to unchanged checks; a close
   now += HOUR;
   await changes.runDue();
   assert.equal(scans, 1);
+});
+
+test('immediate parcel changes notify only authorized listeners and leave ordinary updates batched', () => {
+  let now = FIXED_NOW, scans = 0;
+  const version = 'a'.repeat(64);
+  const devices = [
+    { id: 'allowed', accountIds: ['account-a'], familyIds: [] },
+    { id: 'other', accountIds: ['account-b'], familyIds: [] }
+  ];
+  const changes = new DeviceChanges({
+    now: () => now,
+    devices: () => devices,
+    version: () => { scans++; return version; },
+    canRead: (device, record) => device.accountIds.includes(record?.accountId)
+  });
+  const response = () => Object.assign(new EventEmitter(), {
+    headersSent: false,
+    writeHead() { this.headersSent = true; },
+    flushHeaders() {},
+    end(body = '') { this.body = body; this.writableEnded = true; }
+  });
+  const allowed = response(), other = response();
+  changes.subscribe('allowed', version, allowed);
+  changes.subscribe('other', version, other);
+  const transit = { accountId: 'account-a', status: 'transit', logisticsState: 'ok', logisticsEvents: [{ description: '运输中' }] };
+  const order = { accountId: 'account-a' };
+  assert.equal(changes.notifyImported([{ before: transit, after: { ...transit, updatedAt: now + 1 }, order }]), 0);
+  assert.equal(allowed.body, undefined);
+  assert.equal(other.body, undefined);
+  const dispatched = { ...transit, logisticsEvents: [{ description: '快递员正在为您派件' }] };
+  assert.equal(changes.notifyImported([{ before: transit, after: { ...dispatched, accountId: 'account-b' }, order }]), 0);
+  assert.equal(changes.notifyImported([{ before: transit, after: { ...dispatched, picked: true, station: '甲站' }, order }]), 0);
+  assert.equal(changes.notifyImported([{ before: transit, after: dispatched, order }]), 1);
+  assert.equal(allowed.body, '{"changed":true}');
+  assert.equal(other.body, undefined);
+  assert.equal(scans, 0);
+  const code = response();
+  changes.subscribe('allowed', version, code);
+  assert.equal(changes.notifyImported([{
+    before: { ...transit, status: 'arrived', pickupCode: 'A-01', station: '甲站' },
+    after: { ...transit, status: 'arrived', pickupCode: 'B-02', station: '乙站' },
+    order
+  }]), 1);
+  assert.equal(code.body, '{"changed":true}');
+  for (const after of [
+    { ...transit, status: 'arrived', pickupCode: 'A-01' },
+    { ...transit, platformView: { deliveryMode: 'doorstep' } },
+    { ...transit, status: 'returning' }
+  ]) {
+    const critical = response();
+    changes.subscribe('allowed', version, critical);
+    assert.equal(changes.notifyImported([{ before: transit, after, order }]), 1);
+    assert.equal(critical.body, '{"changed":true}');
+  }
+  const quiet = response();
+  changes.subscribe('other', version, quiet);
+  now += 15 * HOUR;
+  assert.equal(changes.notifyImported([{ before: transit, after: dispatched, order }]), 0);
+  assert.equal(quiet.body, undefined);
 });
 
 test('close signals compatible reconnects, rejects late subscriptions and never revives closed responses', () => {

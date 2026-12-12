@@ -725,7 +725,38 @@ var PickCodeCore = (function () {
     // Ownership belongs to this historical parcel. Moving an account cannot move its old parcels.
     if(id&&(!target.familyId||target.familyId===id)){target.familyId=id;if(name)target.familyName=name;}
   }
-  function publicAccounts(accounts) { return (Array.isArray(accounts)?accounts:[]).slice(0,100).filter(function(a){return a&&typeof a==='object';}).map(function(a){return {id:text(a.id,200),familyId:familyId(a.familyId),familyName:familyId(a.familyId)?familyName(a.familyName):'',platform:text(a.platform,40),label:text(a.label,100),status:text(a.status,40),enabled:a.enabled!==false,lastAttemptAt:timestamp(a.lastAttemptAt),lastSuccessAt:timestamp(a.lastSuccessAt),lastFullSuccessAt:typeof a.lastFullSuccessAt==='number'&&isFinite(a.lastFullSuccessAt)&&a.lastFullSuccessAt>0&&a.lastFullSuccessAt<=9007199254740991&&Math.floor(a.lastFullSuccessAt)===a.lastFullSuccessAt?a.lastFullSuccessAt:0,warnings:Array.isArray(a.warnings)&&a.warnings.length?['部分订单信息未获取完整，可单独重新获取']:[],error:a.error?(a.status==='expired'?'账号登录已失效，请在后台更新':'账号同步失败，请在后台检查'):''};}); }
+  function positiveTimestamp(value) {
+    return typeof value==='number'
+      && isFinite(value)
+      && value>0
+      && value<=9007199254740991
+      && Math.floor(value)===value
+      ? value : 0;
+  }
+  function publicAccounts(accounts) {
+    return (Array.isArray(accounts)?accounts:[]).slice(0,100)
+      .filter(function(a){return a&&typeof a==='object';})
+      .map(function(a){
+        return {
+          id:text(a.id,200),
+          familyId:familyId(a.familyId),
+          familyName:familyId(a.familyId)?familyName(a.familyName):'',
+          platform:text(a.platform,40),
+          label:text(a.label,100),
+          status:text(a.status,40),
+          enabled:a.enabled!==false,
+          lastAttemptAt:timestamp(a.lastAttemptAt),
+          lastSuccessAt:timestamp(a.lastSuccessAt),
+          lastFullSuccessAt:positiveTimestamp(a.lastFullSuccessAt),
+          nextSyncAt:positiveTimestamp(a.nextSyncAt),
+          warnings:Array.isArray(a.warnings)&&a.warnings.length
+            ? ['部分订单信息未获取完整，可单独重新获取'] : [],
+          error:a.error
+            ? (a.status==='expired'?'账号登录已失效，请在后台更新':'账号同步失败，请在后台检查')
+            : ''
+        };
+      });
+  }
   function detailNotice(kind,state,error) {
     var label=kind==='date'?'下单日期':'物流';
     if(['empty','unavailable','unknown'].indexOf(state)>=0)return '平台暂未提供可用'+label;
@@ -1913,7 +1944,10 @@ var PickCodeCore = (function () {
     }else return null;
     function businessOnline(online){
       var value=clone(online);['lastSuccessAt','errorCode','error','jobs','notice','metadataRevision'].forEach(function(k){delete value[k];});
-      value.accounts.forEach(function(a){['status','lastAttemptAt','lastSuccessAt','lastFullSuccessAt','warnings','error'].forEach(function(k){delete a[k];});});
+      value.accounts.forEach(function(a){
+        ['status','lastAttemptAt','lastSuccessAt','lastFullSuccessAt','nextSyncAt','warnings','error']
+          .forEach(function(k){delete a[k];});
+      });
       return value;
     }
     if(!equal(businessOnline(next.online),businessOnline(state.online)))return null;

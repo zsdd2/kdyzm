@@ -434,6 +434,21 @@ async function requestSync(accountId) {
     renderSyncStates(); schedulePolling();
   }
 }
+function scheduleClock(time) {
+  return time ? new Date(time).toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  }) : '尚无';
+}
+function scheduleText(account) {
+  if (!account.enabled) return '已暂停';
+  if (account.status === 'expired') return '登录失效，等待更新';
+  const { nextDetailAt, today } = account.schedule || {};
+  const parts = [account.nextSyncAt ? `下次采集 ${scheduleClock(account.nextSyncAt)}` : '等待安排采集'];
+  if (nextDetailAt && nextDetailAt < account.nextSyncAt) parts.push(`单独查件 ${scheduleClock(nextDetailAt)}`);
+  if (today) parts.push(`今日自动采集 ${today.routine} 次，单独查件 ${today.targeted} 次`);
+  return parts.join(' · ');
+}
+
 function renderAccounts() {
   syncRows.clear();
   $('accounts').replaceChildren();
@@ -444,7 +459,7 @@ function renderAccounts() {
     const title = node('div', '', 'item-title');
     const platform = platformOf(account.platform);
     title.append(node('span', platform.mark, `platform ${platform.className}`), node('span', account.label));
-    item.append(title, node('p', `${date(account.lastSuccessAt)} · ${account.enabled ? `${account.intervalMinutes} 分钟` : '已暂停'}`, 'account-meta hint'));
+    item.append(title, node('p', `最近成功 ${scheduleClock(account.lastSuccessAt)} · ${scheduleText(account)}`, 'account-meta hint'));
     const status = node('p', '', 'sync-label'), details = node('p', '', 'sync-details hint');
     item.append(status, details);
     if (account.error) item.append(node('p', account.error, 'account-error'));
@@ -490,7 +505,7 @@ function renderDevices(list) {
 function edit(account) {
   fillAccountFamilies(account.familyId || '');
   $('account-id').value = account.id; $('label').value = account.label; $('platform').value = account.platform;
-  $('platform').disabled = true; $('cookie').value = ''; $('interval').value = account.intervalMinutes; $('enabled').checked = account.enabled;
+  $('platform').disabled = true; $('cookie').value = ''; $('enabled').checked = account.enabled;
   $('account-heading').textContent = '账号详情与设置';
   $('account-collect').hidden = false; $('account-collect').onclick = () => run(() => requestSync(account.id), $('account-collect'));
   $('account-dialog').showModal(); openCookieSync(account);
@@ -685,7 +700,7 @@ $('cookie-sync-copy').addEventListener('click', event => run(async () => {
 }, event.currentTarget));
 submit('account-form', async () => {
   const id = $('account-id').value;
-  const body = { platform: $('platform').value, familyId: $('account-family').value, label: $('label').value, intervalMinutes: Number($('interval').value), enabled: $('enabled').checked };
+  const body = { platform: $('platform').value, familyId: $('account-family').value, label: $('label').value, enabled: $('enabled').checked };
   const old = accounts.find(a => a.id === id);
   if (old && (old.familyId || '') !== body.familyId && !confirm(old.familyId || old.familyAssigned ? '调整归属会改变家人组设备可访问的账号范围，历史包裹保留原家人。确认调整？' : '首次归属会将此账号已有包裹一并分配给所选家人。确认分配？')) return;
   if ($('cookie').value.trim()) body.cookie = $('cookie').value.trim();

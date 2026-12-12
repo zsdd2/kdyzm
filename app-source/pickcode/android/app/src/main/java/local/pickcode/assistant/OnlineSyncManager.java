@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Serializes device sessions, not the SQLite store; every network request occurs outside store transactions. */
 public final class OnlineSyncManager {
-    static final int IMPORT_VERSION = 329;
+    static final int IMPORT_VERSION = 330;
     private static final int MAX_JOBS = 100;
     private static final ExecutorService STATION_UPLOADS = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "pickcode-station-fragments");
@@ -607,10 +607,15 @@ public final class OnlineSyncManager {
                     updates.known(session), version -> updates.offer(session, version));
         } catch (Exception unavailable) { /* Scheduling cannot roll back a committed pull. */ }
     }
+    /**
+     * Foreground collection follows the backend schedule. Background and push pulls still only
+     * import snapshots because their collection check is always false.
+     */
     static boolean needsConditionalSync(JSONObject online, JSONArray jobs, long now) throws Exception {
         if (!hasCapability(online, "conditionalSync")) return false;
         JSONArray accounts = online.optJSONArray("accounts");
         if (accounts == null) return false;
+        boolean daytime = !OnlineSyncWindow.quiet(now);
         for (int i = 0; i < accounts.length(); i++) {
             JSONObject account = accounts.getJSONObject(i);
             String id = account.optString("id");
@@ -620,12 +625,22 @@ public final class OnlineSyncManager {
                 JSONObject job = jobs.getJSONObject(j);
                 if (id.equals(job.optString("accountId")) && pendingJob(job)) { pending = true; break; }
             }
-            Object value = account.opt("lastFullSuccessAt");
-            double completedAt = value instanceof Number ? ((Number) value).doubleValue() : 0;
-            if (!pending && (Double.isNaN(completedAt) || Double.isInfinite(completedAt) || completedAt <= 0 || completedAt != Math.floor(completedAt)
-                    || completedAt > now || now - completedAt > 30 * 60_000L)) return true;
+            if (pending) continue;
+            long completedAt = positiveTimestamp(account.opt("lastFullSuccessAt"));
+            long nextSyncAt = positiveTimestamp(account.opt("nextSyncAt"));
+            if (daytime && nextSyncAt > 0) {
+                if (now >= nextSyncAt + 5 * 60_000L) return true;
+                continue;
+            }
+            if (completedAt == 0 || completedAt > now || now - completedAt > 60 * 60_000L) return true;
         }
         return false;
+    }
+    private static long positiveTimestamp(Object value) {
+        if (!(value instanceof Number)) return 0;
+        double time = ((Number) value).doubleValue();
+        return !Double.isNaN(time) && !Double.isInfinite(time) && time > 0 && time <= 9007199254740991D
+                && time == Math.floor(time) ? ((Number) value).longValue() : 0;
     }
     private JSONObject pullSnapshot(OnlineClient client, boolean full, InteractionDiagnostics.Operation operation) throws Exception {
         JSONObject current = store.committedOnline();
@@ -1309,10 +1324,8 @@ public final class OnlineSyncManager {
             String status = account.optString("status");
             value.put("enabled", !Boolean.FALSE.equals(account.opt("enabled")));
             value.put("lastSuccessAt", Math.max(0, account.optLong("lastSuccessAt")));
-            Object fullSuccess = account.opt("lastFullSuccessAt");
-            double completedAt = fullSuccess instanceof Number ? ((Number) fullSuccess).doubleValue() : 0;
-            value.put("lastFullSuccessAt", !Double.isNaN(completedAt) && !Double.isInfinite(completedAt) && completedAt > 0 && completedAt <= 9007199254740991D
-                    && completedAt == Math.floor(completedAt) ? ((Number) fullSuccess).longValue() : 0);
+            value.put("lastFullSuccessAt", positiveTimestamp(account.opt("lastFullSuccessAt")));
+            value.put("nextSyncAt", positiveTimestamp(account.opt("nextSyncAt")));
             value.put("lastAttemptAt", Math.max(0, account.optLong("lastAttemptAt")));
             value.put("warnings", safeWarnings(account.optJSONArray("warnings")));
             value.put("error", "expired".equals(status) ? "后台账号登录已失效，请在后台更新登录信息"

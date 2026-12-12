@@ -12,7 +12,10 @@
       <text class="section-title">当前设备</text>
       <text class="hint">{{ online.baseUrl }}</text>
       <text class="hint">最近成功同步：{{ time(online.lastSuccessAt) }}</text>
-      <text class="hint">有变化时整点同步，未收到通知约每 6 小时检查一次。北京时间 0–6 点暂停自动同步，仍可手动刷新。</text>
+      <text class="hint">
+        后台按包裹进度采集。手机已连接时，派送、到站等重要变化即时同步，普通变化整点同步。
+        无通知时手机约每 6 小时检查一次。北京时间 0–6 点暂停自动同步，主动打开或手动刷新除外。
+      </text>
       <view class="buttons"><button class="primary" :disabled="working" @click="sync">{{ busy ? '处理中…' : '立即同步' }}</button><button class="secondary" :disabled="working" @click="unbind">解除设备绑定</button></view>
     </view>
     <view v-if="!loading" class="section sf-surface">

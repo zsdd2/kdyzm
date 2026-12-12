@@ -54,8 +54,12 @@ function diagnosticFeedback(item) {
   };
 }
 
-export function createDiagnosticApi({ store, workflow, interactions, matchingFeedback }) {
-  const accounts = () => store.accounts().map(account => pick(account, ['id', 'platform', 'label', 'enabled', 'status', 'lastSuccessAt', 'lastFullSuccessAt', 'lastAttemptAt', 'nextSyncAt', 'error', 'warnings', 'collectionCoverage']));
+export function createDiagnosticApi({ store, workflow, interactions, matchingFeedback, schedule }) {
+  const accounts = () => store.accounts().map(account => ({
+    ...pick(account, ['id', 'platform', 'label', 'enabled', 'status', 'lastSuccessAt', 'lastFullSuccessAt', 'lastAttemptAt',
+      'intervalMinutes', 'nextSyncAt', 'error', 'warnings', 'collectionCoverage']),
+    schedule: schedule?.(account.id),
+  }));
   function orders(params) {
     const allowed = ['limit', 'after', 'query', 'platform', 'accountId'];
     if ([...params.keys()].some(key => !allowed.includes(key) || params.getAll(key).length !== 1)) fail(400, 'INVALID_DIAGNOSTIC_QUERY', '查询参数无效');

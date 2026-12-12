@@ -9,7 +9,7 @@ import { PickupCompletionStore } from './pickup-completion-store.mjs';
 import { effectivePicked, pickupCompletionState } from './pickup-completion.mjs';
 import { normalizeRetentionFields, orderRetention, retainedSignedShipment, validRetentionDate } from './order-retention.mjs';
 import { cookieIdentity } from './cookie-sync.mjs';
-import { COLLECTION_COOLDOWN, scheduledSyncAt } from './collection-schedule.mjs';
+import { accountSchedule, migrateSchedule } from './collection-schedule.mjs';
 import { jdShipmentStatus, retainMilestoneEvents, shippingEvidence, shippingEvent } from './shipment-lifecycle.mjs';
 import { normalizeProductImageUrl } from './product-image.mjs';
 import { prepareUpgradeBackup } from './upgrade-backup.mjs';
@@ -232,9 +232,8 @@ export class Store {
         }
       }
       this.migrateIdentityState();
-      for (const account of this.accounts()) if (account.collectionScheduleVersion !== 1) {
-        this.updateAccount(account.id, { collectionScheduleVersion: 1, intervalMinutes: 15, lastFullSuccessAt: 0,
-          nextSyncAt: scheduledSyncAt(account.platform, Math.max(this.now(), (account.lastAttemptAt || 0) + COLLECTION_COOLDOWN)) });
+      for (const account of this.accounts()) if (!(account.collectionScheduleVersion >= 2)) {
+        this.updateAccount(account.id, migrateSchedule(account, this.now()));
       }
     });
     new PickupCompletionStore({ store: this, now });
@@ -586,8 +585,8 @@ export class Store {
     if (familyId && !this.family(familyId)) fail(400, 'INVALID_FAMILY', '请选择有效家人，待归属请留空');
     const platform = body.platform ?? old?.platform;
     if (!['taobao', 'pdd', 'jd'].includes(platform) || (old && platform !== old.platform)) fail(400, 'INVALID_PLATFORM', '平台必须是淘宝、拼多多或京东，创建后不可改变');
-    const intervalMinutes = body.intervalMinutes ?? old?.intervalMinutes ?? 15;
-    if (![15, 30, 60].includes(intervalMinutes)) fail(400, 'INVALID_INTERVAL', '同步间隔仅支持15、30或60分钟');
+    // Accept old admin forms; a fixed interval must not override the automatic schedule.
+    if (body.intervalMinutes != null && ![15, 30, 60, 120, 180].includes(body.intervalMinutes)) fail(400, 'INVALID_INTERVAL', '同步间隔无效');
     if (body.enabled !== undefined && typeof body.enabled !== 'boolean') fail(400, 'INVALID_INPUT', 'enabled 必须是布尔值');
     const label = text(body.label ?? old?.label, '账号名称', 80);
     let credential = this.db.prepare('SELECT credential FROM accounts WHERE id=?').get(id)?.credential;
@@ -599,12 +598,9 @@ export class Store {
       credential = encryptCookie(cookie, this.key, id);
     }
     const data = { id, platform, label, familyId, familyName: this.family(familyId)?.name || '',
-      familyAssigned: !!(familyId || old?.familyAssigned || old?.familyId), enabled: body.enabled ?? old?.enabled ?? true, intervalMinutes,
+      familyAssigned: !!(familyId || old?.familyAssigned || old?.familyId), enabled: body.enabled ?? old?.enabled ?? true,
       status: body.cookie !== undefined || !old ? 'configured' : old.status, lastSuccessAt: old?.lastSuccessAt || 0,
-      collectionScheduleVersion: 1, lastFullSuccessAt: old?.lastFullSuccessAt || 0,
-      lastAttemptAt: body.cookie !== undefined && !preserveSyncSchedule ? 0 : old?.lastAttemptAt || 0,
-      nextSyncAt: !old || (body.cookie !== undefined && !preserveSyncSchedule) || intervalMinutes !== old.intervalMinutes
-        ? scheduledSyncAt(platform, this.now(), intervalMinutes) : old.nextSyncAt,
+      ...accountSchedule(platform, this.now(), old, body.cookie !== undefined && !preserveSyncSchedule),
       error: body.cookie !== undefined ? '' : old?.error || '', revision: this.revision(), fixture,
       // Ownership changes also invalidate results collected under the previous scope.
       credentialVersion: (old?.credentialVersion || 0) + (body.cookie !== undefined || !old || familyId !== old.familyId ? 1 : 0),
@@ -731,15 +727,28 @@ export class Store {
     if (!result.changes && !this.db.prepare('SELECT id FROM devices WHERE id=?').get(id)) fail(404, 'NOT_FOUND', '设备不存在');
     return { revoked: true };
   }
+  appendOrderChanges(accountId, previousOrders, updatedOrders, changes) {
+    // The order list may announce dispatch before a separate detail request returns the same waybill evidence.
+    const seen = new Set(changes.map(change => change.shipmentId));
+    const parcels = this.db.prepare("SELECT data FROM shipments WHERE account_id=? AND json_extract(data,'$.orderId')=?");
+    for (const [id, order] of updatedOrders) {
+      const beforeOrder = previousOrders.get(id);
+      if (!beforeOrder || beforeOrder.orderStatus === order.orderStatus) continue;
+      for (const { data } of parcels.all(accountId, id)) {
+        const after = JSON.parse(data);
+        if (!seen.has(after.id)) changes.push({ shipmentId: after.id, before: after, after, beforeOrder, order });
+      }
+    }
+  }
   importResult(accountId, result, { partial = false, reconcile = true } = {}) {
     const rules = result.logisticsRules ?? this.getLogisticsRules?.();
     const completionRules = this.pickupCompletion.rules(), completionConfig = this.pickupCompletion.config();
-    const changedShipmentIds = [];
+    const changedShipmentIds = [], changes = [];
     const account = this.account(accountId);
     if (!account) fail(404, 'NOT_FOUND', '账号不存在');
     const parserKey = hash(JSON.stringify([account.platform === 'taobao' ? 'shipment-lifecycle-v7-taobao-arrival-v2' : 'shipment-lifecycle-v6-arrival-v2', rules, completionRules, completionConfig]));
     this.transaction(() => {
-      const orderIds = new Map();
+      const orderIds = new Map(), previousOrders = new Map(), updatedOrders = new Map();
       const identityWarnings = [];
       if (reconcile) this.reconcileDuplicateShipments(accountId);
       const admittedIds = new Set(result.orders.map(input => String(input.platformOrderId)));
@@ -748,6 +757,7 @@ export class Store {
         const id = stableId(accountId, account.platform, 'order', platformOrderId);
         orderIds.set(platformOrderId, id);
         const old = parse(this.db.prepare('SELECT data FROM orders WHERE id=?').get(id));
+        if (old && !previousOrders.has(id)) previousOrders.set(id, old);
         // Filtered orders may refresh existing history, but must not create new shopping records.
         if (!old && !admittedIds.has(platformOrderId)) continue;
         const inputDate = validTime(input.orderDate) <= this.now() + 300000 ? validTime(input.orderDate) : 0;
@@ -772,6 +782,7 @@ export class Store {
           firstSeenAt: old?.firstSeenAt || this.now(), tradeStatus: input.tradeStatus || old?.tradeStatus || '',
           orderStatus: input.orderStatus || old?.orderStatus || '',
           refundStatus: input.refundStatus || old?.refundStatus || '' };
+        updatedOrders.set(id, order);
         this.db.prepare('INSERT INTO orders VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE orders.data<>excluded.data')
           .run(id, accountId, JSON.stringify(order));
         this.db.prepare(`INSERT INTO order_natural_keys(account_id,platform,platform_order_id,order_id) VALUES(?,?,?,?)
@@ -891,17 +902,19 @@ export class Store {
         this.db.prepare('INSERT INTO shipments VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(id, accountId, JSON.stringify(shipment));
         this.saveShipmentIdentifier(shipment, account.platform, input, this.now());
         changedShipmentIds.push(id);
+        changes.push({ shipmentId: id, before: old, beforeOrder: previousOrders.get(orderId), after: shipment, order });
       }
       for (const failure of result.logisticsFailures || []) this.recordLogisticsFailure(accountId, account.platform, failure, rules);
       if (account.platform === 'pdd' && changedShipmentIds.length) {
         changedShipmentIds.push(...this.reconcilePddSharedWaybills(accountId, new Set(changedShipmentIds)));
       }
+      this.appendOrderChanges(accountId, previousOrders, updatedOrders, changes);
       // Absence, pagination, refunds and source signatures never change manual state or tombstones.
       const coverage = !partial && collectionCoverage(result.collectionCoverage, this.now());
       this.updateAccount(accountId, { ...(coverage ? { collectionCoverage: coverage } : {}), status: partial ? 'syncing' : 'ok', ...(!partial ? { lastSuccessAt: this.now() } : {}), error: '',
         warnings: [...new Set([...(partial ? account.warnings || [] : []), ...(result.warnings || []), ...identityWarnings])] });
     });
-    return { evidenceChanged: changedShipmentIds.length > 0, changedShipmentIds };
+    return { evidenceChanged: changedShipmentIds.length > 0, changedShipmentIds, changes };
   }
   recordLogisticsFailure(accountId, platform, failure, rules) {
     if (!['error', 'unavailable', 'empty'].includes(failure.state)) return;
@@ -929,13 +942,24 @@ export class Store {
       return changed;
     });
   }
-  snapshot(scope, accountFilter, additionalBytes = 0, includeLogistics = true) {
-    const device = Array.isArray(scope) ? { accountIds: scope, legacyAccountIds: scope, familyIds: [] } : scope;
-    const narrowed = accountFilter && new Set(accountFilter);
-    const visible = record => this.canRead(device, record) && (!narrowed || narrowed.has(record.accountId));
-    this.applyOrderRetention();
-    const accounts = this.accounts(device.accountIds).filter(account => !narrowed || narrowed.has(account.id));
-    const orders = this.db.prepare('SELECT data FROM orders ORDER BY id').all().map(parse).filter(visible)
+  collectionRows(accountId, orderId) {
+    // Reuse the same parcel projection as the phone without serializing unrelated device histories.
+    const orders = orderId ? this.db.prepare('SELECT data FROM orders WHERE account_id=? AND id=?').all(accountId, orderId)
+      : this.db.prepare('SELECT data FROM orders WHERE account_id=? ORDER BY id').all(accountId);
+    const shipments = orderId
+      ? this.db.prepare("SELECT data FROM shipments WHERE account_id=? AND json_extract(data,'$.orderId')=? ORDER BY id").all(accountId, orderId)
+      : this.db.prepare('SELECT data FROM shipments WHERE account_id=? ORDER BY id').all(accountId);
+    const aliases = new Map();
+    const alias = this.db.prepare('SELECT reason,target_shipment_id FROM shipment_aliases WHERE old_shipment_id=?');
+    const parcels = shipments.map(parse);
+    for (const parcel of parcels) {
+      const row = alias.get(parcel.id);
+      if (row) aliases.set(parcel.id, row);
+    }
+    return this.projectRows(orders.map(row => normalizeRetentionFields(parse(row), this.now())), parcels, aliases);
+  }
+  projectRows(visibleOrders, visibleShipments, aliases) {
+    const orders = visibleOrders
       .map(o => {
         const { archiveAnchorDate, archiveAnchorSource, archivedAt, archiveRestoredAnchor, archiveRestoredAt, orderDatePrecision, ...publicOrder } = o;
         return { ...publicOrder, familyId: o.familyId || '', familyName: o.familyName || '', orderDateSource: o.orderDateSource || (o.orderDate ? 'legacy' : 'unknown'), firstSeenAt: o.firstSeenAt || 0,
@@ -943,9 +967,6 @@ export class Store {
           ...(['second', 'minute', 'day'].includes(orderDatePrecision) ? { orderDatePrecision } : {}), retention: orderRetention(o, this.now()) };
       });
     const orderById = new Map(orders.map(order => [order.id, order]));
-    const aliasRows = this.db.prepare('SELECT old_shipment_id,target_shipment_id,account_id,platform,reason,evidence,created_at,source_cycle_id,target_cycle_id FROM shipment_aliases ORDER BY created_at').all();
-    const aliases = new Map(aliasRows.map(row => [row.old_shipment_id, row]));
-    const visibleShipments = this.db.prepare('SELECT data FROM shipments ORDER BY id').all().map(parse).filter(visible);
     const visibleShipmentsById = new Map(visibleShipments.map(shipment => [shipment.id, shipment]));
     const orderRows = new Map();
     for (const shipment of visibleShipments) {
@@ -999,6 +1020,20 @@ export class Store {
         status: platformView.status, station: platformView.station.rawName, stationSource: platformView.stationSource,
         arrivalAt: platformView.arrivalAt, arrivalAtSource: platformView.arrivalAtSource, arrivalAtPrecision: platformView.arrivalAtPrecision };
     });
+    return { orders, shipments, orderById, visibleShipmentsById };
+  }
+  snapshot(scope, accountFilter, additionalBytes = 0, includeLogistics = true) {
+    const device = Array.isArray(scope) ? { accountIds: scope, legacyAccountIds: scope, familyIds: [] } : scope;
+    const narrowed = accountFilter && new Set(accountFilter);
+    const visible = record => this.canRead(device, record) && (!narrowed || narrowed.has(record.accountId));
+    this.applyOrderRetention();
+    const accounts = this.accounts(device.accountIds).filter(account => !narrowed || narrowed.has(account.id));
+    const visibleOrders = this.db.prepare('SELECT data FROM orders ORDER BY id').all().map(parse).filter(visible);
+    const aliasRows = this.db.prepare(`SELECT old_shipment_id,target_shipment_id,account_id,platform,reason,evidence,
+      created_at,source_cycle_id,target_cycle_id FROM shipment_aliases ORDER BY created_at`).all();
+    const aliases = new Map(aliasRows.map(row => [row.old_shipment_id, row]));
+    const visibleShipments = this.db.prepare('SELECT data FROM shipments ORDER BY id').all().map(parse).filter(visible);
+    const { orders, shipments, orderById, visibleShipmentsById } = this.projectRows(visibleOrders, visibleShipments, aliases);
     const visibleShipmentIds = new Set(shipments.map(shipment => shipment.id));
     const shipmentIdentifiers = this.db.prepare('SELECT account_id,platform,shipment_id,order_id,platform_package_key,carrier_raw,carrier_key,waybill_raw,waybill_key,source,created_at,updated_at FROM shipment_identifiers ORDER BY id').all()
       .map(row => ({ row, canonicalId: this.shipmentAlias(row.shipment_id, 20, aliases).id }))

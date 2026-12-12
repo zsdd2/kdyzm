@@ -88,7 +88,7 @@
     {
       "path": "android/app/build.gradle",
       "size": 4146,
-      "sha256": "1dad06c2c04d9c8c2898afcdd2c9087ce60faba7e8c8e34b9bd29535ce2f12f6"
+      "sha256": "45db5a02209b5944a4cbbd3ba2a8e137de91918bbbf842f9fcea4b31011831ba"
     },
     {
       "path": "android/app/src/main/AndroidManifest.xml",
@@ -187,8 +187,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
-      "size": 107646,
-      "sha256": "363426622b16f138b5aee203eab753c01e9bcc35ac3895b3e3eed8fa354d89dd"
+      "size": 108043,
+      "sha256": "828b97d05dfb1578d6706a2b9fe650ba30bc0601e5d0ce2745f3ec890ef47bb2"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
@@ -597,8 +597,8 @@
     },
     {
       "path": "core/pickcode-core.js",
-      "size": 214297,
-      "sha256": "7036ef746c46f635551bd39351d43abba98d0de819c0daad2b0f265f255504f3"
+      "size": 214683,
+      "sha256": "6b323f692e36988340b93623e128b85b49c8b203eb6509521e95f4ca50e2821e"
     },
     {
       "path": "docs/android-install.md",
@@ -623,17 +623,17 @@
     {
       "path": "manifest.json",
       "size": 3242,
-      "sha256": "f617538e944693b9fbf38d2599a51d00aacf1b905161be7659130ffdf8576a20"
+      "sha256": "afd85d03d25176d91f9fe06b9cf78d0e86039a04e10b72968c16c96d13ca7d8e"
     },
     {
       "path": "package-lock.json",
       "size": 263601,
-      "sha256": "ea328bd12466b98aa8a318cf0288c70ab05db0b819b2c309133b9f13e36409c7"
+      "sha256": "5da1a8b3b27076dbe00d19a082e95931438c955a09f6f695054106cb6d3aacae"
     },
     {
       "path": "package.json",
       "size": 2193,
-      "sha256": "acc02c0be5e4bfbfb1f64d6f9a7c82ae891ad7967daa54025d960843fb18b8e6"
+      "sha256": "4f47cce90ac921410f902375a33127f136698232ddbdc3b866f0241785ca1c71"
     },
     {
       "path": "pages.json",
@@ -697,8 +697,8 @@
     },
     {
       "path": "pages/my/online-accounts.vue",
-      "size": 15261,
-      "sha256": "5e52e769b0459b0fb88577a09d59cae57a965f69db46a45bfe184876ff761a04"
+      "size": 15403,
+      "sha256": "ac6a8165e55f85f00c1e5e2e12a6bd2cc7c0fe428e949648d38e6d67c95f17b7"
     },
     {
       "path": "pages/packages/edit.vue",
@@ -792,8 +792,8 @@
     },
     {
       "path": "services/assistant.js",
-      "size": 44761,
-      "sha256": "b54eb5e608a7a7354a0a9f846851c28fd4aa8d25c67312342b8cc6a538bfd423"
+      "size": 45386,
+      "sha256": "58f5218fe12f5617a9f6dea67cbe036ad6998f6430c55b7d94046d25fbfcfeb3"
     },
     {
       "path": "services/item-patch.js",

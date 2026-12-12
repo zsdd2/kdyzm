@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { fail } from './security.mjs';
 import { activeKnownOrders } from './collector-enrichment.mjs';
+import { createCollectionPlanner } from './collection-planner.mjs';
 import { COLLECTION_COOLDOWN, isCollectionStale, quietUntil, scheduledPlatform, scheduledSyncAt } from './collection-schedule.mjs';
 import { createLogisticsQueue } from './sync-logistics.mjs';
 import { stableId } from './store.mjs';
@@ -33,6 +34,7 @@ function fullResult(job, result) {
 export function createSyncJobs({ store, collector, now, onImported = () => {}, onCompleted = () => {} }) {
   const records = new Map(), scopes = new Map(), queues = new Map(), timers = new Map(), running = new Map();
   const logistics = createLogisticsQueue({ store, now });
+  const planner = createCollectionPlanner(store);
   store.db.exec(`CREATE TABLE IF NOT EXISTS sync_job_summaries (
     account_id TEXT NOT NULL REFERENCES accounts(id), order_id TEXT NOT NULL, account_version INTEGER NOT NULL,
     data TEXT NOT NULL, updated_at INTEGER NOT NULL, active INTEGER NOT NULL,
@@ -84,14 +86,13 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
     return row && row.account_version === store.account(accountId)?.credentialVersion ? JSON.parse(row.data) : null;
   };
   const context = (accountId, orderId) => {
-    const previous = store.snapshot([accountId]);
-    const selected = previous.orders.filter(order => !orderId || order.id === orderId);
+    const previous = store.collectionRows(accountId, orderId);
     const byOrder = new Map();
     for (const parcel of previous.shipments) {
       if (!byOrder.has(parcel.orderId)) byOrder.set(parcel.orderId, []);
       byOrder.get(parcel.orderId).push({ ...parcel, hidden: parcel.hidden || parcel.deleted });
     }
-    const knownOrders = selected.map(order => ({ ...order, shipments: byOrder.get(order.id) || [] }));
+    const knownOrders = previous.orders.map(order => ({ ...order, shipments: byOrder.get(order.id) || [] }));
     const trackedOrderIds = activeKnownOrders(knownOrders, new Set(), knownOrders.length).map(o => o.platformOrderId);
     return { knownOrders, trackedOrderIds, ...(orderId ? { targetOrder: knownOrders[0] } : {}) };
   };
@@ -101,6 +102,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
     delete job.onlyIfStale;
     delete job.resumeAt;
     delete job.manualPending;
+    delete job.detailBatch;
     // A fresh full pass must not replay the incremental pass's completed checkpoints.
     if (!job.orderId && job.startedAt) {
       logistics.clearCompleted(job.id);
@@ -121,11 +123,13 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
       queue.shift(); Object.assign(record.job, { state: 'disabled', retryAt: 0, error: '账号同步已关闭，请先在后台启用' });
       finish(record); pump(accountId); return;
     }
-    const cooldown = account.lastAttemptAt ? account.lastAttemptAt + INTERVAL : 0;
+    const batch = record.job.detailBatch;
+    const inBatch = batch && batch <= account.lastAttemptAt && now() - batch < INTERVAL;
+    const cooldown = account.lastAttemptAt && !inBatch ? account.lastAttemptAt + INTERVAL : 0;
     const due = record.job.continuation ? record.job.retryAt || 0 : cooldown;
     const morning = record.job.automatic && (quietUntil(now()) || quietUntil(due));
     if (morning && record.job.resumeAt == null) record.job.resumeAt = due;
-    const slot = morning ? scheduledSyncAt(account.platform, morning - 1, account.intervalMinutes) : 0;
+    const slot = morning ? scheduledSyncAt(account.platform, morning - 1) : 0;
     const retryAt = record.job.resumeAt == null ? due : Math.max(slot, cooldown, record.job.retryAt, record.job.resumeAt);
     if (retryAt > now()) {
       if (record.job.retryAt !== retryAt) { record.job.retryAt = retryAt; persist(record); }
@@ -133,20 +137,32 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
     }
     queue.shift();
     delete record.job.resumeAt;
+    if (batch && (account.status === 'expired' || account.credentialVersion !== record.accountVersion)) {
+      Object.assign(record.job, { state: 'disabled', retryAt: 0, error: '订单或账号状态已变化，已取消本次自动查询' });
+      finish(record); pump(accountId); return;
+    }
     if (record.accountVersion !== account.credentialVersion) {
       logistics.clear(record.job.id);
       for (const field of ['logisticsProgress', 'retryCount', 'throttled', 'continuation']) delete record.job[field];
     }
     record.accountVersion = account.credentialVersion;
+    const resumed = !!record.job.startedAt;
     Object.assign(record.job, { state: 'running', retryAt: 0, startedAt: now(), error: '',
       familyId: (record.job.orderId ? store.order(record.job.orderId) : account)?.familyId || '' });
     persist(record);
-    store.updateAccount(accountId, { status: 'syncing', lastAttemptAt: now(),
-      nextSyncAt: scheduledSyncAt(account.platform, now() + INTERVAL - 1, account.intervalMinutes), error: '' });
+    store.updateAccount(accountId, { status: 'syncing', lastAttemptAt: now(), error: '',
+      ...(!record.job.orderId ? { nextSyncAt: scheduledSyncAt(account.platform, now() + INTERVAL - 1) } : {}) });
     const task = Promise.resolve().then(async () => {
       let continuing = false;
       try {
         const options = context(accountId, record.job.orderId);
+        if (batch && !planner.stillDue(account, record.job, options.targetOrder, now())) {
+          Object.assign(record.job, { state: 'disabled', retryAt: 0, error: '订单状态已变化，已取消本次自动查询' });
+          store.updateAccount(accountId, { status: account.status, lastAttemptAt: account.lastAttemptAt, error: account.error });
+          return;
+        }
+        if (!resumed) planner.start(account, record.job, now());
+        const checked = new Set();
         let importedOnce = false;
         if (record.job.orderId && !options.targetOrder) throw new Error('Order removed');
         const valid = () => {
@@ -164,9 +180,15 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
             for (const key of ['orders', 'orderUpdates', 'shipments', 'logisticsFailures']) delta[key] = (delta[key] || []).filter(matches);
           }
           const imported = store.importResult(accountId, delta, { partial, reconcile: !importedOnce });
+          for (const item of delta.shipments) {
+            if (item.logisticsDetailCheckedAt || item.logisticsCheckedAt) checked.add(String(item.platformOrderId));
+          }
+          for (const item of delta.logisticsFailures || []) checked.add(String(item.platformOrderId));
           importedOnce = true;
           if (!record.job.firstResultAt && delta.shipments.some(shipment => shipment.logisticsEvents?.length)) record.job.firstResultAt = now();
-          if (imported?.evidenceChanged !== false) try { onImported(accountId, imported?.changedShipmentIds); } catch { /* Retry on the next import. */ }
+          if (imported?.evidenceChanged !== false || imported.changes?.length) try {
+            onImported(accountId, imported?.changedShipmentIds, imported);
+          } catch { /* Retry on the next import. */ }
           fullResult(record.job, delta);
         };
         const result = await collector(account, store.cookie(accountId), { ...options, durableLogistics: true, automatic: record.job.automatic,
@@ -192,7 +214,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
         valid();
         if (result.refreshedCookie) store.refreshCookie(accountId, result.refreshedCookie);
         importDelta(result, false);
-        if (!record.job.orderId) store.updateAccount(accountId, { lastFullSuccessAt: now() });
+        planner.completed(account, record.job, context(accountId, record.job.orderId).knownOrders, now(), checked);
         try { onCompleted(accountId); } catch { /* Cached classification is refreshed on the next sync. */ }
         record.job.state = 'completed';
         if (record.job.orderId) orderOutcome(record.job, result); else fullResult(record.job, result);
@@ -235,7 +257,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
     });
     running.set(accountId, task);
   }
-  function request(accountId, orderId = '', { onlyIfStale = false, automatic = false } = {}) {
+  function request(accountId, orderId = '', { onlyIfStale = false, automatic = false, detailBatch = 0 } = {}) {
     if (closed) fail(503, 'SERVICE_STOPPING', '服务正在重启，请稍后重试');
     const account = store.account(accountId);
     if (!account) fail(404, 'NOT_FOUND', '账号不存在');
@@ -269,7 +291,8 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
     const state = !account.enabled ? 'disabled' : queue.length >= 25 ? 'cooldown' : 'queued';
     const previousTime = store.db.prepare('SELECT updated_at FROM sync_job_summaries WHERE account_id=? AND order_id=?').get(accountId, orderId)?.updated_at || 0;
     const job = { id: randomUUID(), accountId, orderId, resumeVersion: 1, familyId: (orderId ? store.order(orderId) : account)?.familyId || '', state,
-      createdAt: Math.max(now(), previousTime + 1), automatic, ...(onlyIfStale && !quietUntil(now()) ? { onlyIfStale: true } : {}),
+      createdAt: Math.max(now(), previousTime + 1), automatic, ...(detailBatch ? { detailBatch } : {}),
+      ...(onlyIfStale && !quietUntil(now()) ? { onlyIfStale: true } : {}),
       retryAt: state !== 'disabled' && (retryAt > now() || inFlight || state === 'cooldown') ? Math.max(retryAt, now() + (queue.length >= 25 ? INTERVAL : 0)) : 0,
       error: state === 'disabled' ? '账号同步已关闭，请先在后台启用' : state === 'cooldown' ? '账号等待任务已满，本次未排队，请稍后重新获取' : '' };
     const record = makeRecord(job, account.credentialVersion);
@@ -326,6 +349,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
   // Delay recovery until the service has finished constructing its import callbacks.
   queueMicrotask(() => { for (const id of queues.keys()) pump(id); });
   return { running, request, pump,
+    schedule: id => planner.summary(id, now()),
     runDue() {
       if (closed) return [];
       const time = now();
@@ -333,9 +357,18 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
       const platform = scheduledPlatform(time), accounts = store.accounts();
       // A late timer or restart must not bunch adjacent platforms together.
       if (accounts.some(account => account.platform !== platform && account.lastAttemptAt && time - account.lastAttemptAt < INTERVAL)) return [];
-      return accounts.filter(account => account.enabled && account.status !== 'expired' && account.platform === platform
-        && account.nextSyncAt <= time && !running.has(account.id) && !queues.get(account.id)?.length)
-        .map(account => request(account.id, '', { automatic: true }));
+      const started = [];
+      for (const account of accounts) {
+        if (!account.enabled || account.status === 'expired' || account.platform !== platform || running.has(account.id)
+          || queues.get(account.id)?.length || account.lastAttemptAt && time - account.lastAttemptAt < INTERVAL) continue;
+        if (planner.routineDue(account, time)) {
+          started.push(request(account.id, '', { automatic: true }));
+          continue;
+        }
+        const ids = planner.targets(account, time);
+        for (const id of ids.slice(0, 25)) started.push(request(account.id, id, { automatic: true, detailBatch: time }));
+      }
+      return started;
     },
     latest(accountId) {
       return saved(accountId, '');

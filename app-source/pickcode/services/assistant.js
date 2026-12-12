@@ -4,7 +4,9 @@ import packageInfo from '../package.json' with { type: 'json' };
 
 const core = globalThis.PickCodeCore;
 const storageKey = 'pickcode.private.state.v1';
-const ONLINE_IMPORT_VERSION = 329;
+const ONLINE_IMPORT_VERSION = 330;
+const MINUTE = 60000;
+const HOUR = 60 * MINUTE;
 let initialization;
 let initialized = false;
 let snapshotInFlight;
@@ -45,6 +47,23 @@ function previewAddress(value) {
   const url = new URL(value);
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname)) throw new Error('网页预览仅支持本机联调服务；真实服务请使用 Android 安装版');
   return url.origin;
+}
+function validPositiveTimestamp(value) {
+  return Number.isSafeInteger(value) && value > 0;
+}
+function fullCollectionStale(account, now) {
+  const completedAt = account.lastFullSuccessAt;
+  return !validPositiveTimestamp(completedAt)
+    || completedAt > now
+    || now - completedAt > HOUR;
+}
+function foregroundCollectionDue(account, now) {
+  const beijingHour = new Date(now + 8 * HOUR).getUTCHours();
+  if (beijingHour < 6) return fullCollectionStale(account, now);
+  const nextSyncAt = account.nextSyncAt;
+  return validPositiveTimestamp(nextSyncAt)
+    ? now >= nextSyncAt + 5 * MINUTE
+    : fullCollectionStale(account, now);
 }
 async function previewFetch(path, options = {}, authenticated = true, session = previewSession) {
   if (!session) throw new Error('请先绑定本机服务');
@@ -295,11 +314,16 @@ async function previewOnline(action, payload) {
       const jobAllowed = job => job.orderId ? previewSession.jobOrders?.has(job.orderId) : previewSession.jobAccounts?.has(job.accountId);
       const online = localDispatch('snapshot').online;
       const now = Date.now();
-      const conditional = !payload.force && action !== 'refreshOrder' && online.capabilities?.includes('conditionalSync')
-        && (online.accounts || []).some(account => account.id && account.enabled !== false && account.status !== 'expired'
-          && !(online.jobs || []).some(job => jobAllowed(job) && job.accountId === account.id && ['queued', 'running'].includes(job.state))
-          && (!Number.isSafeInteger(account.lastFullSuccessAt) || account.lastFullSuccessAt <= 0 || account.lastFullSuccessAt > now
-            || now - account.lastFullSuccessAt > 30 * 60000));
+      const conditional = !payload.force
+        && action !== 'refreshOrder'
+        && online.capabilities?.includes('conditionalSync')
+        && (online.accounts || []).some(account => account.id
+          && account.enabled !== false
+          && account.status !== 'expired'
+          && !(online.jobs || []).some(job => jobAllowed(job)
+            && job.accountId === account.id
+            && ['queued', 'running'].includes(job.state))
+          && foregroundCollectionDue(account, now));
       let needsSnapshot = false;
       if (payload.force || action === 'refreshOrder' || conditional) {
         if (!online.capabilities?.includes('syncJobs') || (action === 'refreshOrder' && !online.capabilities?.includes('orderRefresh'))) throw new Error('请先将后台升级到3.1.5或以上版本，再重新获取订单');

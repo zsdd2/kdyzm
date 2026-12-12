@@ -176,10 +176,10 @@ test('platform windows and strictly future slots stay aligned for every supporte
   }
 });
 
-test('freshness is strictly over thirty minutes and treats missing, malformed and future full results as stale', () => {
+test('fallback freshness is strictly over one hour and treats missing, malformed and future full results as stale', () => {
   const account = { enabled: true, status: 'ok', lastFullSuccessAt: START };
-  assert.equal(isCollectionStale(account, START + 30 * MINUTE), false);
-  assert.equal(isCollectionStale(account, START + 30 * MINUTE + 1), true);
+  assert.equal(isCollectionStale(account, START + 60 * MINUTE), false);
+  assert.equal(isCollectionStale(account, START + 60 * MINUTE + 1), true);
   for (const lastFullSuccessAt of [undefined, 0, -1, NaN, Infinity, 'yesterday', String(START), START + 1]) {
     assert.equal(isCollectionStale({ ...account, lastFullSuccessAt }, START), true);
   }
@@ -187,23 +187,23 @@ test('freshness is strictly over thirty minutes and treats missing, malformed an
   assert.equal(isCollectionStale({ ...account, status: 'expired', lastFullSuccessAt: 0 }, START), false);
 });
 
-test('real due jobs collect each platform four times per hour, five minutes apart, despite thirty-second polling', async t => {
-  let now = START - 1;
+test('a day of thirty-second ticks with no active orders collects each platform six times, five minutes apart', async t => {
+  let now = MIDNIGHT;
   const calls = [];
   const store = new Store({ key: KEY, now: () => now });
   const jobs = createSyncJobs({ store, now: () => now, collector: async account => { calls.push([account.platform, now]); return empty(); } });
   t.after(async () => { await jobs.close(); store.close(); });
   for (const platform of ['jd', 'pdd', 'taobao']) {
     const account = save(store, platform);
-    assert.equal(account.intervalMinutes, 15);
+    assert.equal(account.intervalMinutes, 60);
   }
-  for (now = START; now < START + 60 * MINUTE; now += 30000) {
+  for (now = MIDNIGHT; now < MIDNIGHT + 24 * 60 * MINUTE; now += 30000) {
     jobs.runDue(); await settle(jobs);
   }
-  assert.deepEqual(calls, Array.from({ length: 12 }, (_, index) => [
-    ['jd', 'pdd', 'taobao'][index % 3], START + index * 5 * MINUTE,
+  assert.deepEqual(calls, Array.from({ length: 18 }, (_, index) => [
+    ['jd', 'pdd', 'taobao'][index % 3], MORNING + (Math.floor(index / 3) * 180 + index % 3 * 5) * MINUTE,
   ]));
-  for (const platform of ['jd', 'pdd', 'taobao']) assert.equal(calls.filter(call => call[0] === platform).length, 4);
+  for (const platform of ['jd', 'pdd', 'taobao']) assert.equal(store.account(platform).intervalMinutes, 180);
 });
 
 test('the service thirty-second timer dispatches the due platform and ignores disabled or expired accounts', async t => {
@@ -243,9 +243,9 @@ test('overdue schedules survive restart without a catch-up burst or duplicate wo
     jobs.runDue(); await settle(jobs);
   }
   assert.deepEqual(calls, [['jd', START + 4 * MINUTE], ['pdd', START + 9 * MINUTE],
-    ['taobao', START + 14 * MINUTE], ['jd', START + 19 * MINUTE], ['pdd', START + 24 * MINUTE]]);
+    ['taobao', START + 14 * MINUTE]]);
   await close(); open(); jobs.runDue(); await settle(jobs);
-  assert.equal(calls.length, 5, 'another restart in the same slot must not collect again');
+  assert.equal(calls.length, 3, 'another restart in the same slot must not collect again');
 });
 
 test('manual collection near an automatic slot retains cooldown and prevents duplicate queued work', async t => {
@@ -256,7 +256,7 @@ test('manual collection near an automatic slot retains cooldown and prevents dup
   t.after(async () => { await jobs.close(); store.close(); });
   const account = save(store, 'jd');
   await jobs.request(account.id).done;
-  assert.equal(store.account(account.id).nextSyncAt, START + 30 * MINUTE, 'an automatic slot inside the manual cooldown must be skipped');
+  assert.equal(store.account(account.id).nextSyncAt, START + 180 * MINUTE, 'a manual refresh schedules by active order state');
   now = START + 15 * MINUTE; jobs.runDue(); await settle(jobs);
   assert.deepEqual(calls, [START + 14 * MINUTE]);
   const queued = jobs.request(account.id);
@@ -267,8 +267,8 @@ test('manual collection near an automatic slot retains cooldown and prevents dup
   }
   assert.equal(jobs.request(account.id), queued);
   now = START + 19 * MINUTE; jobs.pump(account.id); await queued.done;
-  now = START + 30 * MINUTE; jobs.runDue(); await settle(jobs);
-  assert.deepEqual(calls, [START + 14 * MINUTE, START + 19 * MINUTE, START + 30 * MINUTE]);
+  now = START + 180 * MINUTE; jobs.runDue(); await settle(jobs);
+  assert.deepEqual(calls, [START + 14 * MINUTE, START + 19 * MINUTE, START + 180 * MINUTE]);
 });
 
 test('only completing a full-account job advances freshness; partial progress, targeted refresh and failures preserve it', async t => {
@@ -301,7 +301,7 @@ test('only completing a full-account job advances freshness; partial progress, t
   }
 });
 
-test('legacy schedules migrate once while preserving credentials and records, and explicit slower intervals survive restart', t => {
+test('legacy schedules migrate once preserving credentials and records; old admin forms cannot disable dynamic timing', t => {
   const directory = mkdtempSync(join(tmpdir(), 'pickcode-schedule-migration-'));
   const filename = join(directory, 'test.db');
   let now = START + 2 * MINUTE, store;
@@ -317,8 +317,8 @@ test('legacy schedules migrate once while preserving credentials and records, an
   const credential = store.db.prepare('SELECT credential FROM accounts WHERE id=?').get(old.id).credential;
   store.close(); open();
   const migrated = store.account(old.id);
-  assert.equal(migrated.collectionScheduleVersion, 1);
-  assert.equal(migrated.intervalMinutes, 15);
+  assert.equal(migrated.collectionScheduleVersion, 2);
+  assert.equal(migrated.intervalMinutes, 60);
   assert.equal(migrated.nextSyncAt, START + 5 * MINUTE);
   assert.equal(migrated.lastFullSuccessAt, 0, 'legacy partial successes must not count as a completed full refresh');
   for (const field of ['lastSuccessAt', 'lastAttemptAt', 'credentialVersion', 'status', 'warnings']) assert.deepEqual(migrated[field], old[field]);
@@ -333,7 +333,7 @@ test('legacy schedules migrate once while preserving credentials and records, an
     const saved = store.account(old.id);
     store.close(); open();
     assert.deepEqual(store.account(old.id), saved);
-    assert.equal(store.account(old.id).intervalMinutes, intervalMinutes);
+    assert.equal(store.account(old.id).intervalMinutes, 60);
   }
   for (const intervalMinutes of [5, 20, '15']) {
     assert.throws(() => store.saveAccount({ intervalMinutes }, old.id, true), /间隔/);

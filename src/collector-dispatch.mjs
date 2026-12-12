@@ -1,4 +1,5 @@
 import { activeKnownParcels, logisticsEventTimeIssue, pickupCycleReset } from './collector-enrichment.mjs';
+import { parcelPhase, transitMinutes } from './collection-schedule.mjs';
 
 export const DETAIL_INTERVAL = 60 * 60000;
 const urgent = /派送|派件|配送中|签收|待取|自提|入柜|入站|驿站|取件码|异常|失败|改投|退回|退货|退款/;
@@ -10,7 +11,8 @@ export function pddShippingAlert(order) {
 
 function recentTransit(parcel, now, platform) {
   const checked = platform === 'pdd' ? parcel.logisticsCheckedAt : parcel.logisticsDetailCheckedAt;
-  if (!Number.isSafeInteger(checked) || checked <= 0 || checked > now || now - checked >= DETAIL_INTERVAL) return false;
+  if (!Number.isSafeInteger(checked) || checked <= 0 || checked > now || now - checked >= transitMinutes(checked) * 60000) return false;
+  if (parcelPhase(parcel) !== 'transit') return false;
   if (parcel.status !== 'transit' || parcel.pickupCode || parcel.arrivalAt || parcel.waybillVerification === 'unverified'
     || parcel.logisticsState !== 'ok' || parcel.logisticsTruncated || parcel.logisticsError) return false;
   const latest = parcel.logisticsEvents?.[0];

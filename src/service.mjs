@@ -94,7 +94,8 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
   const recognitionApi = createRecognitionApi({ store, workflow: recognition, recognitionAi, stations, logisticsRules, logisticsDaily, now });
   const diagnosticAccess = new DiagnosticAccess({ store, now });
   const interactionDiagnostics = createInteractionDiagnostics({ now });
-  const diagnosticApi = createDiagnosticApi({ store, workflow: recognition, interactions: interactionDiagnostics, matchingFeedback });
+  const diagnosticApi = createDiagnosticApi({ store, workflow: recognition, interactions: interactionDiagnostics, matchingFeedback,
+    schedule: id => jobs.schedule(id) });
   const pickupCompletion = store.pickupCompletion;
   const pickupCompletionAi = new PickupCompletionAi({ store, completionStore: pickupCompletion, stations, assistance: aiAssistance, now, automaticEvents: scheduler });
   const enrichCandidates = (accountIds, shipmentIds) => {
@@ -114,8 +115,15 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
   pickupCompletionAi.intake(store.snapshot(store.accounts().filter(account => account.enabled).map(account => account.id)));
   recognition.observe(store.snapshot(store.accounts().filter(account => account.enabled).map(account => account.id)));
   const rate = new RateLimiter(now);
+  let changes;
   jobs = createSyncJobs({ store, collector: collector || createCollector({ now, getLogisticsRules }), now,
-    onImported: (accountId, shipmentIds) => enrichCandidates([accountId], shipmentIds) });
+    onImported: (accountId, shipmentIds, imported) => {
+      try {
+        changes?.notifyImported(imported?.changes);
+      } finally {
+        if (shipmentIds?.length) enrichCandidates([accountId], shipmentIds);
+      }
+    } });
   const running = jobs.running;
   const allowed = (device, id) => { if (!device.accountIds.includes(id)) fail(403, 'SCOPE_FORBIDDEN', '账号不在授权范围内'); };
   const admin = req => {
@@ -154,11 +162,12 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
     snapshot.capabilities = [...new Set([...(snapshot.capabilities || []), 'station_rule_receipts_v1', 'recognition_workflow_v1'])];
     return snapshot;
   };
-  const changes = new DeviceChanges({
+  changes = new DeviceChanges({
     now,
     devices: () => store.devices(),
     version: current => clientSnapshot(readSnapshot(current)).dataVersion,
-    appVersion: () => appUpdates.versionCode()
+    appVersion: () => appUpdates.versionCode(),
+    canRead: (current, record) => store.canRead(current, record)
   });
   const cookieSync = createCookieSyncHandler({ store, jobs, configuration, now, rate, fixture, bodyOf, send, admin });
   const timer = scheduler ? setInterval(() => {
@@ -456,7 +465,8 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
           send(res, 200, await configuration.changePassword(req.headers['x-admin-token'], body.currentPassword, body.password)); return;
         }
         if (path === '/v1/admin/accounts' && req.method === 'GET') {
-          send(res, 200, { accounts: store.accounts().map(account => ({ ...account, syncJob: jobs.latest(account.id) })), serverTime: now() }); return;
+          const accounts = store.accounts().map(account => ({ ...account, syncJob: jobs.latest(account.id), schedule: jobs.schedule(account.id) }));
+          send(res, 200, { accounts, serverTime: now() }); return;
         }
         if (path === '/v1/admin/accounts' && req.method === 'POST') {
           const body = await bodyOf(req);

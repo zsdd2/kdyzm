@@ -1,4 +1,4 @@
-import { quietUntil } from './collection-schedule.mjs';
+import { parcelPhase, quietUntil } from './collection-schedule.mjs';
 import { fail } from './security.mjs';
 
 const HOUR = 3600000;
@@ -7,11 +7,12 @@ const HOUR = 3600000;
 export class DeviceChanges {
   #closed = false;
   #listeners = new Map();
-  constructor({ now, devices, version, appVersion = async () => undefined }) {
+  constructor({ now, devices, version, appVersion = async () => undefined, canRead = () => false }) {
     this.now = now;
     this.devices = devices;
     this.version = version;
     this.appVersion = appVersion;
+    this.canRead = canRead;
   }
   get closed() { return this.#closed; }
   subscribe(deviceId, version, response, knownAppVersion = undefined) {
@@ -66,6 +67,38 @@ export class DeviceChanges {
         this.#finish(id, false);
       }
     }
+  }
+  notifyImported(changes) {
+    const now = this.now();
+    if (this.#closed || quietUntil(now) || !this.#listeners.size || !Array.isArray(changes)) return 0;
+    const immediate = changes.filter(change => this.#immediate(change));
+    if (!immediate.length) return 0;
+    const devices = new Map(this.devices().filter(device => !device.revokedAt).map(device => [device.id, device]));
+    let notified = 0;
+    for (const [id, listener] of this.#listeners) {
+      const device = devices.get(id);
+      if (!device) {
+        this.#finish(id, false);
+        continue;
+      }
+      if (immediate.some(({ order, after }) => order && this.canRead(device, order) && this.canRead(device, after))) {
+        this.#finish(id, true);
+        notified++;
+      }
+    }
+    return notified;
+  }
+  #immediate(change) {
+    const { before, after, order, beforeOrder } = change || {};
+    if (!after) return false;
+    const previous = before && parcelPhase(before, beforeOrder || order);
+    const phase = parcelPhase(after, order);
+    if (phase === 'closed') return false;
+    if (phase !== previous && ['dispatch', 'arrived', 'missing_code', 'exception'].includes(phase)) return true;
+    if (!before) return false;
+    return before.arrivalAt !== after.arrivalAt
+      || String(before.station || '') !== String(after.station || '')
+      || String(before.pickupCode || '') !== String(after.pickupCode || '');
   }
   #writable(response) {
     return !response.destroyed && !response.writableEnded && !response.closed;

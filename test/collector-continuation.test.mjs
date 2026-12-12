@@ -69,6 +69,7 @@ for (const trigger of ['automatic', 'onlyIfStale']) {
     t.after(async () => { release(); await jobs.close(); store.close(); });
     await jobs.request(account.id).done;
     time += 31 * 60000;
+    store.updateAccount(account.id, { nextSyncAt: time - 5 * 60000 });
     fixture = network('jd', { count: 2, fail: async (_id, count) => { if (count === 1) { entered(); await gate; } } });
     jobs.request(account.id, '', { [trigger]: true });
     await started;
@@ -118,7 +119,7 @@ for (const scenario of ['overnight', 'changed', 'unchanged', 'legacy']) {
 }
 
 for (const platform of ['taobao', 'pdd', 'jd']) {
-  test(`${platform} automatic rounds keep checking the list but reuse complete unchanged transit details for one hour`, async t => {
+  test(`${platform} automatic rounds check the list but reuse unchanged ordinary transit details for two daytime hours`, async t => {
     async function run(automatic) {
       let time = NOW, requests = 0;
       const fixture = network(platform, { count: 3 });
@@ -128,7 +129,7 @@ for (const platform of ['taobao', 'pdd', 'jd']) {
       const jobs = createSyncJobs({ store, collector, now: () => time });
       t.after(async () => { await jobs.close(); store.close(); });
       const totals = [];
-      for (const minute of [0, 15, 30, 45, 60]) {
+      for (const minute of [0, 15, 60, 115, 120]) {
         time = NOW + minute * 60000;
         const job = await jobs.request(account.id, '', { automatic }).done;
         assert.equal(job.state, 'completed');
@@ -136,7 +137,7 @@ for (const platform of ['taobao', 'pdd', 'jd']) {
         const parcels = store.snapshot([account.id]).shipments;
         assert.equal(parcels.length, 3);
         for (const parcel of parcels) {
-          assert.equal(parcel.logisticsCheckedAt, automatic && minute < 60 ? NOW : time);
+          assert.equal(parcel.logisticsCheckedAt, automatic && minute < 120 ? NOW : time);
           assert.ok(parcel.logisticsEvents.length);
         }
       }
@@ -246,6 +247,21 @@ for (const platform of ['taobao', 'pdd', 'jd']) {
 const knownTransit = platformOrderId => ({ platformOrderId, orderStatus: '待收货', orderDateOrigin: 'detail', orderDatePrecision: 'second',
   shipments: [{ waybillNo: `A-${platformOrderId}`, status: 'transit', logisticsState: 'ok', logisticsCheckedAt: NOW, logisticsDetailCheckedAt: NOW,
     logisticsEvents: [{ time: NOW, timePrecision: 'second', description: '运输中' }] }] });
+
+test('evening transit reuses complete details for three hours, but does not postpone a pre-evening check', async () => {
+  const evening = NOW + 8 * 3600000;
+  const knownOrders = ids(2).map(knownTransit);
+  for (const [index, order] of knownOrders.entries()) {
+    const checked = evening - index * 60000;
+    Object.assign(order.shipments[0], { logisticsDetailCheckedAt: checked, logisticsCheckedAt: checked });
+  }
+  for (const minute of [120, 179, 180]) {
+    const fixture = network('jd', { count: 2 });
+    const collect = createCollector({ fetchImpl: fixture.fetchImpl, now: () => evening + minute * 60000 });
+    await collect({ platform: 'jd' }, cookie, { knownOrders, automatic: true });
+    assert.deepEqual(fixture.calls.sort(), minute === 180 ? ids(2) : ['order-1']);
+  }
+});
 
 test('new, missing, changed, urgent, uncertain or split orders get details even during the reuse window', async () => {
   const knownOrders = ids(11).map(knownTransit);
