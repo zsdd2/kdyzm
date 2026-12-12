@@ -242,7 +242,7 @@ export function isActiveKnownOrder(order) {
   const status = text(order.orderStatus), trade = text(order.tradeStatus);
   if (/交易成功|交易完成|交易关闭|已完成|已取消|待付款|未付款|全额退款|退款完成|已退款/.test(status)) return false;
   return ['WAIT_SELLER_SEND_GOODS', 'WAIT_BUYER_CONFIRM_GOODS'].includes(trade)
-    || eventStatus(status, 'unknown') === 'arrived'
+    || status === '商品出库' || eventStatus(status, 'unknown') === 'arrived'
     || /待发货|等待发货|等待卖家发货|待卖家发货|等待出库|正在出库|待收货|等待收货|已发货|等待揽收|运输中|派送中|派件中|待签收|待取件|待自提|已到达/.test(status);
 }
 
