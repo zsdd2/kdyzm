@@ -3,6 +3,7 @@
 3.2.0 手机使用 `GET /v1/snapshot?view=compact&dataVersion=<64位hex，可省略>`。
 `projectionVersion:2` 与 `dataVersion` 标识轻量实体版本。版本未变时 `metadataOnly:true`，省略订单、运单、标识、别名、隐藏/删除及事件数组；
 客户端必须已有相同 `dataVersion` 才能应用元数据。纯检查时间不推动实体版本。未协商增量时，授权范围或业务实体变化返回完整轻量实体。
+已认证 compact 快照的 200 与 304 可带 `X-PickCode-App-Version: <正整数>`；仅当后台已校验内置 APK 清单时出现，值为该清单的 `versionCode`。
 
 未按账号过滤的 compact 请求带 `X-PickCode-Delta: 1` 时，后台声明 `shipment_delta_v1`、`hourly_changes_v1`。
 有同设备基线且允许增量时返回 `metadataOnly:false` 和 `delta:{version:1,base,orders,shipments}`，后两项为本次订单和运单行数。
@@ -13,6 +14,17 @@
 设备可用 `X-PickCode-Version: <64位小写hex>` 发起 `GET /v1/device/changes`。每设备只保留一个等待请求，最长 6 小时。
 按北京时间整点合并检查，重新核对设备授权，业务版本变化才结束等待并返回精确的 `{"changed":true}`。随后手机用原设备权限拉取快照。
 无变化继续等待；到期、撤权、替换或到达午夜以 `{}` 结束。00:00 至 06:00 前的新订阅返回 204。无心跳、无通知内容、无自动重连循环。
+支持更新提示的手机另带 `X-PickCode-App-Version: <正整数>`。
+非静默时段，已校验内置 APK 的 `versionCode` 更高时立即返回空 204 和同名响应头；
+手机以该版本重新挂起。
+运行中替换为更高的有效内置 APK 时，已等待的兼容请求会在既有整点检查返回
+`{"appVersion":<正整数>}`。如同一检查已有订单变化，仍优先返回原 `{"changed":true}`，
+手机从随后快照响应头得知版本。
+该提示不改变同步游标或订单协议，随后快照仍会取得已有订单变化。
+无此头、格式无效、清单不可用、版本不高或静默时均保持原长轮询行为。
+服务正常关闭时，已建立的等待请求以 `{"reconnect":true}` 结束，尚未建立的请求返回 503；
+支持该信号的手机延后一次重连。设备替换、撤权、到期和静默仍保持原 `{}`，
+不触发此重连提示。
 订阅依赖进程与网络存活。距成功拉取 6 小时由 Android 联网任务兜底，静默期间到期顺延至 06:00，系统可能进一步延后。主动打开或手动刷新仍可同步。
 
 每个运单的 `platformView.version=1` 统一提供状态、送达方式、`awaitingShipment`、是否待人工确认、站点/原始位置/柜位、派送员号码、字段质量和 `evidenceKey`。手机保留短信匹配和人工覆盖，不再次解析平台物流。详见 `../docs/backend-order-authority-upgrade.md`。
@@ -198,6 +210,7 @@ SQLite按认证设备ID+反馈ID保存持久收据。相同版本、相同内容
 | GET / HEAD /app-updates/PickCode-private-&lt;versionName&gt;.apk | 清单对应的唯一版本 APK；`application/vnd.android.package-archive`、`Cache-Control: public, max-age=31536000, immutable` |
 
 两者均返回 `Content-Length` 和以文件 SHA-256 为值的 `ETag`。HEAD 只返回头部，APK 下载流不会为 HEAD 打开。服务启动时校验服务根目录 `app-updates/`（镜像中为 `/app/app-updates`）的清单、APK 大小/流式 SHA-256 与 `SHA256SUMS`，请求时确认已校验文件未变化；缺失或损坏返回 404 / 503，App 可回退 GitHub。更新包校验失败不影响 `/health`、初始化或业务同步。
+运行中的服务也会在后续更新检查时重新确认该组文件；容器重建会以长轮询重连信号结束已有请求，手机重连后再按上面的已校验清单版本判断是否提示更新。
 
 清单保持现有发布格式与 GitHub 官方固定 `apkUrl`，不会按请求 Host 改写，不返回重定向。客户端可用已绑定后台 origin 加上述固定 APK 路径下载，并继续核对清单大小、摘要和安装签名。此接口无需管理或设备凭证，只公开精确清单和当前版本 APK；其他文件、目录、旧版本及路径穿越均不开放，`SHA256SUMS` 也不对外提供。账号、设备、凭证与业务数据继续使用原有接口鉴权。
 

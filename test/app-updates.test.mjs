@@ -30,7 +30,8 @@ async function harness(t, { bundle = true, legacy = false, ...options } = {}) {
   mkdirSync(updates);
   const release = bundle ? writeBundle(updates, options) : undefined;
   const service = createService({ filename: join(directory, 'data', 'pickcode.db'), scheduler: false,
-    appUpdateDirectory: updates, log: () => {}, ...(legacy ? { encryptionKey: 'ab'.repeat(32), adminToken: ADMIN } : {}) });
+    appUpdateDirectory: updates, log: () => {}, ...options,
+    ...(legacy ? { encryptionKey: 'ab'.repeat(32), adminToken: ADMIN } : {}) });
   await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
   const port = service.server.address().port;
   const base = `http://127.0.0.1:${port}`;
@@ -46,6 +47,30 @@ async function harness(t, { bundle = true, legacy = false, ...options } = {}) {
     req.end();
   });
   return { directory, updates, release, service, base, port, request };
+}
+
+async function bindDevice(h) {
+  const post = async (path, body, headers = {}) => {
+    const response = await fetch(h.base + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body)
+    });
+    return { status: response.status, data: await response.json() };
+  };
+  const account = await post('/v1/admin/accounts', {
+    platform: 'taobao', label: '更新提示', cookie: 'SYNTHETIC'
+  }, { 'X-Admin-Token': ADMIN });
+  assert.equal(account.status, 201);
+  const pairing = await post('/v1/pairing-codes', {
+    accountIds: [account.data.account.id]
+  }, { 'X-Admin-Token': ADMIN });
+  assert.equal(pairing.status, 201);
+  const device = await post('/v1/devices', {
+    code: pairing.data.code, deviceName: '更新提示测试机'
+  });
+  assert.equal(device.status, 201);
+  return { account: account.data.account, device: device.data };
 }
 
 test('uninitialized service exposes only the exact release artifacts without credentials and preserves the raw official manifest', async t => {
@@ -159,6 +184,81 @@ test('public release downloads preserve existing admin and device authentication
   }
   assert.equal((await h.request(MANIFEST_PATH)).status, 200);
   assert.equal((await h.request(APK_PATH)).status, 200);
+});
+
+test('validated bundled version notifies compatible compact clients without hiding snapshot changes', async t => {
+  const h = await harness(t, { legacy: true, now: () => Date.parse('2026-12-12T09:05:00+08:00') });
+  const { account, device } = await bindDevice(h);
+  const headers = { Authorization: `Bearer ${device.token}` };
+  const first = await h.request('/v1/snapshot?view=compact', { headers });
+  assert.equal(first.status, 200);
+  assert.equal(first.headers['x-pickcode-app-version'], String(h.release.manifest.versionCode));
+  const baseline = JSON.parse(first.body);
+  const unchanged = await h.request('/v1/snapshot?view=compact', {
+    headers: { ...headers, 'If-None-Match': first.headers.etag }
+  });
+  assert.equal(unchanged.status, 304);
+  assert.equal(unchanged.headers['x-pickcode-app-version'], String(h.release.manifest.versionCode));
+  h.service.store.importResult(account.id, {
+    orders: [{ platformOrderId: 'update-order', title: '新版同时有订单变化' }],
+    shipments: [{ platformOrderId: 'update-order', waybillNo: 'UPDATE001', status: 'transit' }]
+  });
+  const notice = await h.request('/v1/device/changes', {
+    headers: {
+      ...headers,
+      'X-PickCode-Version': baseline.dataVersion,
+      'X-PickCode-App-Version': String(h.release.manifest.versionCode - 1)
+    }
+  });
+  assert.equal(notice.status, 204);
+  assert.equal(notice.headers['x-pickcode-app-version'], String(h.release.manifest.versionCode));
+  const changed = await h.request('/v1/snapshot?view=compact', {
+    headers: { ...headers, 'If-None-Match': first.headers.etag }
+  });
+  assert.equal(changed.status, 200);
+  assert.equal(JSON.parse(changed.body).shipments.length, 1);
+});
+
+test('invalid app version and night-time changes requests retain the existing long-poll response', async t => {
+  const day = await harness(t, { legacy: true, now: () => Date.parse('2026-12-12T09:05:00+08:00') });
+  const { device } = await bindDevice(day);
+  const snapshot = await day.request('/v1/snapshot?view=compact', {
+    headers: { Authorization: `Bearer ${device.token}` }
+  });
+  const status = await new Promise((resolve, reject) => {
+    const request = httpRequest({
+      hostname: '127.0.0.1',
+      port: day.port,
+      path: '/v1/device/changes',
+      headers: {
+        Authorization: `Bearer ${device.token}`,
+        'X-PickCode-Version': JSON.parse(snapshot.body).dataVersion,
+        'X-PickCode-App-Version': '0317'
+      }
+    }, response => {
+      response.resume();
+      resolve({ status: response.statusCode, version: response.headers['x-pickcode-app-version'] });
+      response.destroy();
+      request.destroy();
+    });
+    request.on('error', reject);
+    request.end();
+  });
+  assert.deepEqual(status, { status: 200, version: undefined });
+  const night = await harness(t, { legacy: true, now: () => Date.parse('2026-12-12T02:05:00+08:00') });
+  const nightDevice = await bindDevice(night);
+  const nightSnapshot = await night.request('/v1/snapshot?view=compact', {
+    headers: { Authorization: `Bearer ${nightDevice.device.token}` }
+  });
+  const silent = await night.request('/v1/device/changes', {
+    headers: {
+      Authorization: `Bearer ${nightDevice.device.token}`,
+      'X-PickCode-Version': JSON.parse(nightSnapshot.body).dataVersion,
+      'X-PickCode-App-Version': String(night.release.manifest.versionCode - 1)
+    }
+  });
+  assert.equal(silent.status, 204);
+  assert.equal(silent.headers['x-pickcode-app-version'], undefined);
 });
 
 test('aborting a streamed APK download does not produce an unhandled error or interrupt health', async t => {

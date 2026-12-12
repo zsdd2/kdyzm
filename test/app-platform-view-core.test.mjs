@@ -38,7 +38,8 @@ test('平台结果与字段质量权威，详情不重新推导状态、站点�
   assert.equal(current.detailState,'stale');assert.deepEqual(current.logisticsEvents,[]);
 });
 
-test('门口结果服从后台确认标志并保留本机离线人工确认',()=>{
+test('门口结果服从后台确认标志并保留本机离线人工确认', context => {
+  context.mock.timers.enable({ apis: ['Date'], now: t });
   const run=store();let snapshot=sync(run,{...ship,status:'signed',platformView:{...view,status:'signed',deliveryMode:'doorstep',requiresReceiptConfirmation:true}});
   const current=resultShip(snapshot);assert.equal(current.isHomeDelivery,true);assert.equal(current.needsReceiptConfirmation,true);
   snapshot=run('pickShipments',{orderId:snapshot.packages[0].id,shipmentIds:[current.id],picked:true});

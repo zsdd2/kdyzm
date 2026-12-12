@@ -8,7 +8,8 @@ const name = '示例花园4卡菜鸟驿站', description = `已交付给${name}`
 const response = value => ({ choices: [{ message: { content: JSON.stringify(value) } }] });
 const config = { channelName: '合成调优渠道', baseUrl: 'https://api.example.com/v1', model: 'synthetic-model', apiKey: randomBytes(24).toString('hex'), enabled: true, autoApply: true, logisticsEnabled: true };
 async function fixture(t, { collector } = {}) {
-  const now = Date.now(), calls = []; let time = now;
+  // All three retries must fall inside the automatic collection window.
+  const now = Date.parse('2026-11-18T10:00:00+08:00'), calls = []; let time = now;
   const service = createService({ encryptionKey: randomBytes(32).toString('hex'), adminToken: ADMIN, fixture: true, scheduler: false, now: () => time, collector,
     aiRequest: async request => {
       const input = JSON.parse(JSON.parse(request.body).messages[1].content); calls.push(input);

@@ -5,13 +5,18 @@ const HOUR = 3600000;
 
 // One open, authenticated request per device. No heartbeats, held credentials, parcel data or arbitrary callback URLs.
 export class DeviceChanges {
+  #closed = false;
   #listeners = new Map();
-  constructor({ now, devices, version }) {
+  constructor({ now, devices, version, appVersion = async () => undefined }) {
     this.now = now;
     this.devices = devices;
     this.version = version;
+    this.appVersion = appVersion;
   }
-  subscribe(deviceId, version, response) {
+  get closed() { return this.#closed; }
+  subscribe(deviceId, version, response, knownAppVersion = undefined) {
+    if (this.#closed) return this.#stopping(response);
+    if (!this.#writable(response)) return false;
     const now = this.now();
     if (!/^[a-f0-9]{64}$/.test(version)) fail(400, 'INVALID_CURSOR', '缺少有效同步版本');
     if (quietUntil(now)) {
@@ -22,17 +27,18 @@ export class DeviceChanges {
     const previous = this.#listeners.get(deviceId);
     if (!previous && this.#listeners.size >= 128) fail(429, 'PUSH_BUSY', '订阅繁忙，请稍后同步');
     previous?.response.end('{}');
-    const listener = { response, version, hour: Math.floor(now / HOUR), expires: now + 6 * HOUR };
+    const listener = { response, version, knownAppVersion, hour: Math.floor(now / HOUR), expires: now + 6 * HOUR };
     this.#listeners.set(deviceId, listener);
     response.once('close', () => {
       if (this.#listeners.get(deviceId) === listener) this.#listeners.delete(deviceId);
     });
     response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
     response.flushHeaders();
+    return true;
   }
-  runDue() {
+  async runDue() {
     const now = this.now(), hour = Math.floor(now / HOUR);
-    let devices;
+    let devices, appVersion, checkedAppVersion = false;
     for (const [id, listener] of this.#listeners) {
       if (quietUntil(now) || now >= listener.expires) {
         this.#finish(id, false);
@@ -45,18 +51,52 @@ export class DeviceChanges {
         const device = devices.get(id);
         if (!device) this.#finish(id, false);
         else if (this.version(device) !== listener.version) this.#finish(id, true);
+        else if (listener.knownAppVersion) {
+          if (!checkedAppVersion) {
+            checkedAppVersion = true;
+            try { appVersion = await this.appVersion(); } catch { appVersion = undefined; }
+          }
+          if (this.#listeners.get(id) !== listener || quietUntil(this.now())) continue;
+          if (Number.isSafeInteger(appVersion) && appVersion > listener.knownAppVersion) {
+            this.#finish(id, { appVersion });
+          }
+        }
       } catch {
         // A projection failure must not crash the scheduler or announce a change.
         this.#finish(id, false);
       }
     }
   }
-  #finish(id, changed) {
-    const { response } = this.#listeners.get(id);
+  #writable(response) {
+    return !response.destroyed && !response.writableEnded && !response.closed;
+  }
+  #stopping(response) {
+    if (!this.#writable(response)) return false;
+    if (response.headersSent) {
+      response.end('{"reconnect":true}');
+      return false;
+    }
+    response.writeHead(503, { 'Cache-Control': 'no-store' });
+    response.end();
+    return false;
+  }
+  #finish(id, result) {
+    const listener = this.#listeners.get(id);
+    if (!listener) return;
     this.#listeners.delete(id);
-    response.end(changed ? '{"changed":true}' : '{}');
+    if (!this.#writable(listener.response)) return;
+    const body = result === true ? '{"changed":true}' : result?.appVersion
+      ? JSON.stringify({ appVersion: result.appVersion }) : result?.reconnect ? '{"reconnect":true}' : '{}';
+    listener.response.end(body);
   }
   close() {
-    for (const id of this.#listeners.keys()) this.#finish(id, false);
+    this.#closed = true;
+    for (const [id, listener] of this.#listeners) {
+      if (listener.response.headersSent) this.#finish(id, { reconnect: true });
+      else {
+        this.#listeners.delete(id);
+        this.#stopping(listener.response);
+      }
+    }
   }
 }

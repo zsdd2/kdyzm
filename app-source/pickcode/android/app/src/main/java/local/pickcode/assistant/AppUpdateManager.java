@@ -57,17 +57,21 @@ final class AppUpdateManager {
                 .put("downloadedBytes", downloadedBytes).put("totalBytes", totalBytes)
                 .put("release", release == null ? JSONObject.NULL : release.publicJson()).put("error", error)
                 .put("source", selected == null ? "" : selected.source)
+                .put("notificationsEnabled", AppUpdateNotices.enabled(context))
                 .put("installing", active != null && state.equals("ready"))
                 .put("canInstall", state.equals("ready") && installPermissionGranted());
     }
 
-    synchronized JSONObject check() throws Exception {
+    synchronized JSONObject check(boolean githubOnly) throws Exception {
         if (active != null) return status();
-        AppUpdateTransport.Operation operation = begin("checking");
+        OnlineSyncManager online = OnlineSyncManager.get(context);
+        AppUpdateRoutes routes = githubOnly ? new AppUpdateRoutes(null) : online.appUpdateRoutes();
+        long minimum = online.updates.minimumForCheck();
+        AppUpdateTransport.Operation operation = begin("checking", routes.operation());
         worker.execute(() -> {
             try {
-                AppUpdateTransport.Selection selection = transport.checkRoutes(OnlineSyncManager.get(context).appUpdateOrigins(),
-                        BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT, operation);
+                AppUpdateTransport.Selection selection = transport.checkRoutes(routes.origins,
+                        BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT, operation, minimum);
                 AppUpdateManifest candidate = selection.release;
                 String next = candidate.availability(BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT);
                 boolean cached = false;
@@ -96,7 +100,8 @@ final class AppUpdateManager {
         if (active != null || release == null || !release.availability(BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT).equals("available")) return status();
         AppUpdateManifest candidate = release;
         AppUpdateTransport.Selection selection = selected;
-        AppUpdateTransport.Operation operation = begin("downloading");
+        AppUpdateRoutes routes = OnlineSyncManager.get(context).appUpdateRoutes();
+        AppUpdateTransport.Operation operation = begin("downloading", routes.operation());
         downloadedBytes = 0;
         totalBytes = candidate.size;
         worker.execute(() -> {
@@ -113,7 +118,7 @@ final class AppUpdateManager {
                     synchronized (this) { if (owns(operation)) readyRelease = null; }
                     if (directory.getUsableSpace() < candidate.size + 5L * 1024 * 1024)
                         throw new AppUpdateManifest.Failure("剩余空间不足，请清理空间后重试");
-                    transport.downloadRoutes(selection, partialFile, OnlineSyncManager.get(context).appUpdateOrigins(), operation, count -> {
+                    transport.downloadRoutes(selection, partialFile, routes.origins, operation, count -> {
                         synchronized (this) { if (owns(operation)) downloadedBytes = count; }
                     });
                     validatePackage(candidate, partialFile, operation);
@@ -160,7 +165,7 @@ final class AppUpdateManager {
     synchronized JSONObject install(Activity activity) throws Exception {
         if (active != null || !state.equals("ready") || release == null || !release.sameArtifact(readyRelease)) return status();
         AppUpdateManifest candidate = release;
-        AppUpdateTransport.Operation operation = begin("ready");
+        AppUpdateTransport.Operation operation = begin("ready", new AppUpdateTransport.Operation());
         WeakReference<Activity> caller = new WeakReference<>(activity);
         worker.execute(() -> {
             try {
@@ -228,10 +233,10 @@ final class AppUpdateManager {
     }
 
     private boolean installPermissionGranted() { return Build.VERSION.SDK_INT < 26 || context.getPackageManager().canRequestPackageInstalls(); }
-    private AppUpdateTransport.Operation begin(String next) {
+    private AppUpdateTransport.Operation begin(String next, AppUpdateTransport.Operation operation) {
         state = next;
         error = "";
-        active = new AppUpdateTransport.Operation();
+        active = operation;
         return active;
     }
     private boolean owns(AppUpdateTransport.Operation operation) { return active == operation && !operation.cancelled(); }
@@ -242,7 +247,7 @@ final class AppUpdateManager {
     }
     private synchronized void failed(AppUpdateTransport.Operation operation, Exception failure, String fallback) {
         if (!owns(operation)) return;
-        if (release != null && !release.availability(BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT).equals("available")) {
+        if (state.equals("checking") || (release != null && !release.availability(BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT).equals("available"))) {
             release = null;
             selected = null;
             readyRelease = null;

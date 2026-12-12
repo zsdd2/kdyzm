@@ -176,6 +176,7 @@ async function importCabinetSnapshot(compact) {
 }
 
 for (const legacy of [false, true]) test(`PDD ${legacy ? 'stored legacy' : 'new'} cabinet-prefixed code reaches the App as a pickup card`, async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const compact = pddCabinetSnapshot(t, { legacy });
   const shipment = compact.shipments[0];
   assert.equal(shipment.pickupCode, '246810');
@@ -236,6 +237,7 @@ test('PDD completed mixed code alone supplies a historical code without changing
 });
 
 test('PDD historical code stays on its own waybill alongside an active split parcel', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const compact = pddCabinetSnapshot(t, { legacy: true,
     history: { picked: true, status: 'signed', pickupCompletion: { version: 1, manualOverride: 'picked', autoPicked: false } },
     siblings: [{ platformOrderId: 'order-a', platformPackageKey: 'package-b', waybillNo: 'SYNTHETIC-B',

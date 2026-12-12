@@ -24,7 +24,9 @@
         <text class="state-detail">请稍候</text>
       </view>
       <view v-else-if="status.state === 'current'" class="state-block">
-        <text class="state-title">已是最新版本</text>
+        <text class="state-title">{{ status.source === 'backend' ? '后台暂无新版' : '已是最新版本' }}</text>
+        <button v-if="status.source === 'backend'" class="outline-button" tabindex="0"
+          :disabled="busy" @click="check(true)">检查 GitHub 新版</button>
       </view>
       <view v-else-if="status.state === 'available' || (status.state === 'error' && status.release)" class="release-block">
         <view class="release-header">
@@ -34,7 +36,8 @@
         <scroll-view v-if="status.release.notes" class="release-notes" scroll-y>{{ releaseNotes }}</scroll-view>
         <text v-if="status.state === 'error'" class="error-text">{{ status.error || '下载失败，请重试' }}</text>
         <button class="primary-button" :disabled="busy" @click="download">{{ status.state === 'error' ? '重试下载' : '下载更新' }}</button>
-        <text v-if="status.state === 'error'" class="retry-check" @click="check">重新检查</text>
+        <button v-if="status.state === 'error' || newerPending" class="outline-button" tabindex="0"
+          :disabled="busy" @click="check()">重新检查</button>
       </view>
       <view v-else-if="status.state === 'downloading'" class="state-block">
         <text class="state-title">正在下载更新</text>
@@ -43,26 +46,31 @@
         <button class="outline-button" :disabled="busy" @click="cancelDownload">取消下载</button>
       </view>
       <view v-else-if="status.state === 'ready'" class="state-block">
-        <text class="state-title">更新包已准备好</text>
+        <text class="state-title">更新包{{ status.release?.versionName ? ` v${status.release.versionName} ` : '' }}已准备好</text>
         <text class="state-detail">确认安装后将打开 Android 安装流程。</text>
         <text v-if="!status.canInstall" class="permission-hint">需要允许安装未知来源应用</text>
         <text v-if="status.error" class="error-text">{{ status.error }}</text>
         <button class="primary-button" :disabled="busy || status.installing" @click="install">{{ status.installing ? '正在校验安装包…' : status.canInstall ? '安装更新' : '去允许安装' }}</button>
+        <button class="outline-button" tabindex="0" :disabled="busy || status.installing" @click="check()">重新检查</button>
       </view>
       <view v-else-if="status.state === 'error'" class="state-block">
         <text class="state-title">检查更新失败</text>
         <text class="error-text">{{ status.error || '暂时无法检查更新，请重试' }}</text>
-        <button class="primary-button" :disabled="busy" @click="check">重试检查</button>
+        <button class="primary-button" :disabled="busy" @click="check(githubCheck)">重试检查</button>
       </view>
       <view v-else class="state-block">
         <text class="state-title">准备检查更新</text>
       </view>
+      <text v-if="newerPending" class="state-detail">后台已有更新版本，当前操作结束后可重新检查。</text>
+      <button v-if="status.native && status.notificationsEnabled === false && !isDownloadState"
+        class="outline-button" tabindex="0" @click="enableNotifications">开启新版通知</button>
     </view>
   </uni-popup>
 </template>
 
 <script>
-import { getAppUpdateStatus, checkAppUpdate, downloadAppUpdate, cancelAppUpdate, installAppUpdate } from '@/services/assistant.js';
+import { getAppUpdateStatus, checkAppUpdate, enableAppUpdateNotifications } from '@/services/assistant.js';
+import { downloadAppUpdate, cancelAppUpdate, installAppUpdate } from '@/services/assistant.js';
 
 const EMPTY_STATUS = {
   native: false,
@@ -86,6 +94,9 @@ export default {
       opened: false,
       busy: false,
       pollTimer: null,
+      checkPolls: 0,
+      githubCheck: false,
+      pendingHint: 0,
       statusRequest: null,
       requestEpoch: 0,
       commandSerial: 0,
@@ -93,6 +104,9 @@ export default {
     };
   },
   computed: {
+    newerPending() {
+      return !!this.status.release && this.pendingHint > this.status.release.versionCode;
+    },
     updateSource() {
       return this.status.source === 'backend' ? '已绑定后台' : this.status.source === 'github' ? 'GitHub' : '';
     },
@@ -117,7 +131,9 @@ export default {
       return { ...EMPTY_STATUS, ...(value || {}), progress: Math.max(0, Math.min(100, Number(value?.progress) || 0)) };
     },
     applyStatus(value) {
+      if (value?.state !== 'checking' || this.status.state !== 'checking') this.checkPolls = 0;
       this.status = this.normalizeStatus(value);
+      if (this.status.release?.versionCode >= this.pendingHint) this.pendingHint = 0;
       if (this.opened && this.isDownloadState) this.schedulePoll();
       else this.stopPolling();
       return this.status;
@@ -138,10 +154,11 @@ export default {
     },
     schedulePoll() {
       if (!this.opened || !this.isDownloadState || this.pollTimer) return;
+      const interval = this.status.state === 'checking' ? Math.min(800, 80 * 2 ** Math.min(this.checkPolls++, 4)) : 1000;
       this.pollTimer = setTimeout(() => {
         this.pollTimer = null;
         this.refreshStatus();
-      }, 1000);
+      }, interval);
     },
     stopPolling() {
       if (this.pollTimer) clearTimeout(this.pollTimer);
@@ -167,20 +184,29 @@ export default {
       this.statusRequest = request;
       return request.promise;
     },
-    async check() {
+    async check(githubOnly = false) {
       if (this.busy) return;
+      this.githubCheck = githubOnly;
       const command = this.beginCommand();
       try {
-        const status = await checkAppUpdate();
+        const status = await checkAppUpdate(githubOnly);
         if (command.epoch === this.requestEpoch) this.applyStatus(status);
       } catch (error) { if (command.epoch === this.requestEpoch) this.setError(error); }
       finally { if (command.token === this.commandSerial) this.busy = false; }
     },
-    async startCheck() {
+    async enableNotifications() {
+      try { await enableAppUpdateNotifications(); }
+      catch (_) { uni.showToast({ title: '请在系统设置中开启应用通知', icon: 'none' }); }
+    },
+    async startCheck(hint = 0) {
+      this.pendingHint = Math.max(this.pendingHint, hint);
       const epoch = this.requestEpoch;
       await this.refreshStatus();
       if (!this.opened || epoch !== this.requestEpoch) return;
-      if (this.status.state === 'downloading' || this.status.state === 'ready') return;
+      const { state, release, installing } = this.status;
+      if (state === 'checking' || state === 'downloading' || installing) return;
+      if (state === 'ready' && !this.newerPending) return;
+      if (hint && state === 'available' && release?.versionCode >= hint) return;
       if (this.status.native === false && this.status.state === 'unsupported') return;
       await this.check();
     },
@@ -211,11 +237,11 @@ export default {
       } catch (error) { if (command.epoch === this.requestEpoch) this.setError(error); }
       finally { if (command.token === this.commandSerial) this.busy = false; }
     },
-    open() {
+    open(hint = 0) {
       if (!this.opened) this.requestEpoch++;
       this.opened = true;
       this.$refs.popup?.open?.();
-      this.startCheck();
+      this.startCheck(hint);
     },
     close() {
       if (this.opened) this.invalidateRequests();

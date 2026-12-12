@@ -1,6 +1,11 @@
 <script>
+	import { receiveUpdatePrompt } from '@/services/update-prompt.js';
 	export default {
 		onLaunch: function() {
+			if (typeof window !== 'undefined') {
+				window.addEventListener('pickcode-update', receiveUpdatePrompt);
+				receiveUpdatePrompt();
+			}
 		},
 		onShow: function() {
 		},

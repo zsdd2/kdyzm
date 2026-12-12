@@ -11,11 +11,16 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /** Public update assets never share the authenticated sync client; platform TLS verification stays intact. */
 final class AppUpdateTransport {
+    private static final int ATTEMPTS_PER_ROUTE = 3;
     interface Connections { HttpURLConnection open(URI uri) throws Exception; }
     interface Progress { void bytes(long count); }
+    interface Probe { boolean matches(String origin, String serviceId) throws Exception; }
+    private interface Request<T> { T run(String origin) throws Exception; }
     static final class Selection {
         final AppUpdateManifest release;
         final String backendOrigin;
@@ -32,8 +37,23 @@ final class AppUpdateTransport {
         }
     }
     static final class Operation {
+        private final Probe probe;
+        private final String serviceId;
+        private String verifiedOrigin;
         private volatile boolean cancelled;
         private HttpURLConnection connection;
+        Operation() { this(null, null); }
+        Operation(Probe probe, String serviceId) {
+            this.probe = probe;
+            this.serviceId = serviceId;
+        }
+        private void verifyLan(String origin) throws Exception {
+            if (probe == null || origin.equals(verifiedOrigin)) return;
+            if (serviceId == null || !serviceId.matches("[a-f0-9]{32}") || !probe.matches(origin, serviceId))
+                throw new AppUpdateManifest.Failure("未能确认局域网服务身份，请检查网络后重试");
+            check();
+            verifiedOrigin = origin;
+        }
         synchronized void attach(HttpURLConnection value) throws InterruptedIOException {
             check(); connection = value;
         }
@@ -55,22 +75,16 @@ final class AppUpdateTransport {
         return checkRoutes(boundOrigin == null ? new String[0] : new String[]{boundOrigin}, currentVersion, deviceSdk, operation);
     }
     Selection checkRoutes(String[] origins, long currentVersion, int deviceSdk, Operation operation) throws Exception {
-        Selection backend = null;
-        String binding = origins.length == 0 ? null : origins[origins.length - 1];
-        for (String boundOrigin : origins) {
-            try {
-                String origin = OnlineEndpoint.normalize(boundOrigin, development);
-                backend = new Selection(check(origin + "/app-updates/app-update.json", false, operation), origin,
-                        OnlineEndpoint.normalize(binding, development));
-                if (!backend.release.availability(currentVersion, deviceSdk).equals("current")) return backend;
-            } catch (Exception unavailable) { operation.check(); }
-        }
-        try { return new Selection(check(operation), null); }
-        catch (Exception unavailable) {
-            operation.check();
-            if (backend != null) return backend;
-            throw unavailable;
-        }
+        return checkRoutes(origins, currentVersion, deviceSdk, operation, 0);
+    }
+    Selection checkRoutes(String[] origins, long currentVersion, int deviceSdk, Operation operation, long minimumVersion) throws Exception {
+        String binding = bindingOrigin(origins);
+        return tryRoutes(origins, binding, operation, "检查更新", origin -> {
+            AppUpdateManifest release = origin == null ? check(operation) : check(origin + "/app-updates/app-update.json", false, operation);
+            if (release.versionCode < Math.max(currentVersion, minimumVersion))
+                throw new AppUpdateManifest.Failure("更新信息尚未同步，请稍后重试");
+            return new Selection(release, origin, binding);
+        });
     }
 
     AppUpdateManifest check(Operation operation) throws Exception {
@@ -79,7 +93,7 @@ final class AppUpdateTransport {
 
     private AppUpdateManifest check(String endpoint, boolean github, Operation operation) throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        fetch(endpoint, github, AppUpdateManifest.MAX_MANIFEST_BYTES, -1, null, bytes, operation, count -> {}, 60_000);
+        fetch(endpoint, github, AppUpdateManifest.MAX_MANIFEST_BYTES, -1, null, bytes, operation, count -> {}, 10_000);
         return AppUpdateManifest.parse(bytes.toString(StandardCharsets.UTF_8.name()));
     }
 
@@ -93,34 +107,56 @@ final class AppUpdateTransport {
     void downloadRoutes(Selection selected, File destination, String[] currentOrigins, Operation operation, Progress progress) throws Exception {
         boolean completed = false;
         try {
-            operation.check();
-            String currentBinding = currentOrigins.length == 0 ? null : currentOrigins[currentOrigins.length - 1];
-            if (selected.source.equals("backend") && sameBackend(selected.bindingOrigin, currentBinding)) for (String candidate : currentOrigins) {
-                try {
-                    String origin = OnlineEndpoint.normalize(candidate, development);
-                    downloadFile(selected.release, origin + "/app-updates/PickCode-private-" + selected.release.versionName + ".apk",
-                            false, destination, operation, progress);
-                    completed = true;
-                    return;
-                } catch (Exception unavailable) {
-                    operation.check();
-                    removePartial(destination);
-                    progress.bytes(0);
-                }
-            }
-            operation.check();
-            selected.source = "github";
-            progress.bytes(0);
-            downloadFile(selected.release, selected.release.apkUrl, true, destination, operation, progress);
+            String binding = bindingOrigin(currentOrigins);
+            if (binding != null && !binding.equals(selected.bindingOrigin)) binding = null;
+            tryRoutes(currentOrigins, binding, operation, "下载更新", origin -> {
+                boolean github = origin == null;
+                selected.source = github ? "github" : "backend";
+                progress.bytes(0);
+                String url = github ? selected.release.apkUrl : origin + "/app-updates/PickCode-private-" + selected.release.versionName + ".apk";
+                downloadFile(selected.release, url, github, destination, operation, progress);
+                return destination;
+            });
             completed = true;
         } finally {
-            if (!completed) removePartial(destination);
+            if (!completed) {
+                removePartial(destination);
+                progress.bytes(0);
+            }
         }
     }
 
-    private boolean sameBackend(String expected, String current) {
-        try { return expected != null && expected.equals(OnlineEndpoint.normalize(current, development)); }
-        catch (IllegalArgumentException invalid) { return false; }
+    private String bindingOrigin(String[] origins) {
+        if (origins.length == 0) return null;
+        try { return OnlineEndpoint.normalize(origins[origins.length - 1], development); }
+        catch (IllegalArgumentException invalid) { return null; }
+    }
+
+    private <T> T tryRoutes(String[] origins, String binding, Operation operation, String action, Request<T> request) throws Exception {
+        Set<String> routes = new LinkedHashSet<>();
+        if (binding != null) for (String candidate : origins) {
+            try { routes.add(OnlineEndpoint.normalize(candidate, development)); }
+            catch (IllegalArgumentException invalid) { /* Skip malformed alternate routes. */ }
+        }
+        routes.add(null); // GitHub uses only the fixed manifest URL or its validated APK URL.
+        String reason = "";
+        for (String origin : routes) {
+            for (int attempt = 0; attempt < ATTEMPTS_PER_ROUTE; attempt++) {
+                operation.check();
+                requireCredentialFreeClient();
+                try {
+                    if (origin != null && !origin.equals(binding)) operation.verifyLan(origin);
+                    T result = request.run(origin);
+                    operation.check();
+                    return result;
+                } catch (Exception failure) {
+                    operation.check();
+                    reason = failure instanceof AppUpdateManifest.Failure ? failure.getMessage() : "请检查网络后重试";
+                }
+            }
+        }
+        String names = routes.size() == 1 ? "GitHub 已" : routes.size() == 2 ? "后台和 GitHub 均已" : "局域网、外网直连和 GitHub 均已";
+        throw new AppUpdateManifest.Failure(action + "失败，" + names + "尝试 " + ATTEMPTS_PER_ROUTE + " 次。" + reason);
     }
 
     private void downloadFile(AppUpdateManifest release, String url, boolean github, File destination,
@@ -136,20 +172,24 @@ final class AppUpdateTransport {
         if (file.exists() && !file.delete()) throw new AppUpdateManifest.Failure("无法清理更新缓存，请重启应用后重试");
     }
 
+    private static void requireCredentialFreeClient() throws AppUpdateManifest.Failure {
+        // A process-wide cookie handler could silently add credentials to an otherwise public request.
+        if (CookieHandler.getDefault() != null) throw new AppUpdateManifest.Failure("当前网络环境无法安全检查更新，请重启应用后重试");
+    }
+
     private void fetch(String initial, boolean github, long limit, long exactSize, String hash, OutputStream destination,
                        Operation operation, Progress progress, long budgetMillis) throws Exception {
         URI uri = github ? AppUpdateManifest.validateUrl(initial, false) : new URI(initial);
         long deadline = System.nanoTime() + budgetMillis * 1_000_000L;
-        // A process-wide cookie handler could silently add credentials to an otherwise public request.
-        if (CookieHandler.getDefault() != null) throw new AppUpdateManifest.Failure("当前网络环境无法安全检查更新，请重启应用后重试");
         for (int redirects = 0; redirects <= 5; redirects++) {
             checkDeadline(operation, deadline);
+            requireCredentialFreeClient();
             HttpURLConnection connection = connections.open(uri);
             try {
                 operation.attach(connection);
                 connection.setInstanceFollowRedirects(false);
-                connection.setConnectTimeout(10_000);
-                connection.setReadTimeout(15_000);
+                connection.setConnectTimeout(github ? 3_000 : 2_000);
+                connection.setReadTimeout(exactSize < 0 ? 3_000 : 10_000);
                 connection.setAllowUserInteraction(false);
                 connection.setUseCaches(false);
                 connection.setRequestMethod("GET");

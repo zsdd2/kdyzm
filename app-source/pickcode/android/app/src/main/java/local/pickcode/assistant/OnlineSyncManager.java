@@ -34,6 +34,7 @@ public final class OnlineSyncManager {
     private final SharedPreferences metadata;
     private final AssistantStore store;
     private final BackendRoutes routes = new BackendRoutes(BuildConfig.DEBUG);
+    final AppUpdateNotices updates;
     private final InteractionDiagnostics diagnostics;
     private final OnlineChangeSubscription subscription = new OnlineChangeSubscription(System::currentTimeMillis);
     private static final AtomicReference<Runnable> backgroundRefresh = new AtomicReference<>();
@@ -60,6 +61,7 @@ public final class OnlineSyncManager {
         this.context = context.getApplicationContext();
         secrets = SecretStore.online(this.context);
         metadata = this.context.getSharedPreferences("online_metadata", Context.MODE_PRIVATE);
+        updates = new AppUpdateNotices(this.context, this::scheduledSessionKey);
         diagnostics = new InteractionDiagnostics(this.context.getSharedPreferences("interaction_diagnostics", Context.MODE_PRIVATE));
         store = AssistantStore.get(this.context);
         if (secrets.configured()) {
@@ -104,6 +106,7 @@ public final class OnlineSyncManager {
     private void rotateAiSession() {
         sessionGeneration++;
         subscription.cancel();
+        updates.reset();
         snapshotJobIds.clear();
         diagnostics.retireSession();
         try { OnlineSyncScheduler.cancelEnhancement(context); }
@@ -214,11 +217,8 @@ public final class OnlineSyncManager {
         try { return OnlineEndpoint.normalize(metadata.getString("baseUrl", ""), BuildConfig.DEBUG); }
         catch (IllegalArgumentException invalid) { return null; }
     }
-    synchronized String[] appUpdateOrigins() {
-        String primary = appUpdateOrigin();
-        if (primary == null) return new String[0];
-        routes.configure(primary, metadata.getString("lanBaseUrl", ""), metadata.getString("serviceId", ""));
-        return routes.select(networkKey());
+    AppUpdateRoutes appUpdateRoutes() {
+        return new AppUpdateRoutes(secrets.configured() ? metadata.getAll() : null);
     }
     private String networkKey() {
         ConnectivityManager manager = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -603,7 +603,8 @@ public final class OnlineSyncManager {
             JSONObject online = store.committedOnline();
             if (!hasCapability(online, "hourly_changes_v1")) { subscription.cancel(); return; }
             String session = aiSessionKey();
-            subscription.listen(client, online.optString("dataVersion"), () -> OnlineSyncScheduler.onPush(context, session));
+            subscription.listen(client, online.optString("dataVersion"), () -> OnlineSyncScheduler.onPush(context, session),
+                    updates.known(session), version -> updates.offer(session, version));
         } catch (Exception unavailable) { /* Scheduling cannot roll back a committed pull. */ }
     }
     static boolean needsConditionalSync(JSONObject online, JSONArray jobs, long now) throws Exception {
@@ -653,7 +654,10 @@ public final class OnlineSyncManager {
         boolean metadataOnly = response.body != null && response.body.optBoolean("metadataOnly");
         operation.emit("snapshot", "request", "request", response.notModified ? "not_modified" : metadataOnly ? "metadata_only" : "success",
                 response.status, android.os.SystemClock.elapsedRealtime() - snapshotStartedAt, 0, 0, null, metadataOnly);
-        if (response.notModified) return null;
+        if (response.notModified) {
+            if (response.appVersionCode > 0) updates.offer(scheduledSessionKey(), response.appVersionCode);
+            return null;
+        }
         long validationStartedAt = android.os.SystemClock.elapsedRealtime();
         try {
             validateSnapshot(response.body);
@@ -673,6 +677,7 @@ public final class OnlineSyncManager {
             if (response.body.has("serverLogisticsRules")) response.body.put("serverLogisticsRules", safeServerLogisticsRules(response.body.optJSONArray("serverLogisticsRules")));
             if (response.body.has("matchingFeedback")) response.body.put("matchingFeedback", safeMatchingFeedbackSummary(response.body.optJSONObject("matchingFeedback")));
             operation.version(response.body.optString("dataVersion"));
+            if (response.appVersionCode > 0) updates.offer(scheduledSessionKey(), response.appVersionCode);
             operation.record("validation", android.os.SystemClock.elapsedRealtime() - validationStartedAt, true);
         } catch (Exception failure) {
             recoverDelta(response.body);

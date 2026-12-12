@@ -84,7 +84,7 @@ export function createAppUpdateHandler({ directory = DEFAULT_DIRECTORY } = {}) {
   // Validate separately from downloads; a missing bundle must never prevent server startup.
   void load().catch(() => {});
 
-  return async function serveAppUpdate(req, res) {
+  const serveAppUpdate = async (req, res) => {
     const path = (req.url || '').split('?')[0];
     if (!path.startsWith('/app-updates')) return false;
     if (!['GET', 'HEAD'].includes(req.method) || (path !== MANIFEST_PATH && !APK_PATH.test(path))) fail(404, 'NOT_FOUND', '接口不存在');
@@ -119,4 +119,9 @@ export function createAppUpdateHandler({ directory = DEFAULT_DIRECTORY } = {}) {
     finally { await file.close().catch(() => {}); }
     return true;
   };
+  serveAppUpdate.versionCode = async () => {
+    try { return (await load()).manifest.versionCode; }
+    catch { return undefined; }
+  };
+  return serveAppUpdate;
 }

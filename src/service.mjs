@@ -49,9 +49,20 @@ function send(res, status, data, extra = {}) {
   res.end(data === undefined ? undefined : JSON.stringify(data));
 }
 
+function appVersionHeader(versionCode) {
+  return Number.isSafeInteger(versionCode) && versionCode > 0 && versionCode <= 2100000000
+    ? { 'X-PickCode-App-Version': String(versionCode) } : {};
+}
+
+function knownAppVersion(value) {
+  if (typeof value !== 'string' || !/^(?:[1-9]\d{0,9})$/.test(value)) return undefined;
+  const versionCode = Number(value);
+  return Number.isSafeInteger(versionCode) && versionCode <= 2100000000 ? versionCode : undefined;
+}
+
 export function createService({ filename = ':memory:', encryptionKey, adminToken, baseUrl, lanBaseUrl,
-  now = Date.now, collector, fixture = false, scheduler = true, corsOrigins = [], log = console.log, aiRequest, appUpdateDirectory } = {}) {
-  const appUpdates = createAppUpdateHandler({ directory: appUpdateDirectory });
+  now = Date.now, collector, fixture = false, scheduler = true, corsOrigins = [], log = console.log, aiRequest, appUpdateDirectory, appUpdateHandler } = {}) {
+  const appUpdates = appUpdateHandler || createAppUpdateHandler({ directory: appUpdateDirectory });
   const origins = new Set(corsOrigins.map(publicUrl));
   const configuration = new AdminConfiguration({ filename, encryptionKey, adminToken, baseUrl, lanBaseUrl, now, log });
   let logisticsRules;
@@ -143,10 +154,15 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
     snapshot.capabilities = [...new Set([...(snapshot.capabilities || []), 'station_rule_receipts_v1', 'recognition_workflow_v1'])];
     return snapshot;
   };
-  const changes = new DeviceChanges({ now, devices: () => store.devices(), version: current => clientSnapshot(readSnapshot(current)).dataVersion });
+  const changes = new DeviceChanges({
+    now,
+    devices: () => store.devices(),
+    version: current => clientSnapshot(readSnapshot(current)).dataVersion,
+    appVersion: () => appUpdates.versionCode()
+  });
   const cookieSync = createCookieSyncHandler({ store, jobs, configuration, now, rate, fixture, bodyOf, send, admin });
   const timer = scheduler ? setInterval(() => {
-    changes.runDue();
+    void changes.runDue();
     jobs.runDue();
     recognition.runDue();
     stationAi.runDue();
@@ -470,7 +486,23 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
       }
       const current = device(req);
       if (path === '/v1/device/changes' && req.method === 'GET') {
-        changes.subscribe(current.id, req.headers['x-pickcode-version'] || '', res);
+        const knownVersion = knownAppVersion(req.headers['x-pickcode-app-version']);
+        if (!knownVersion) {
+          changes.subscribe(current.id, req.headers['x-pickcode-version'] || '', res);
+          return;
+        }
+        const versionCode = await appUpdates.versionCode();
+        if (res.destroyed || res.writableEnded || res.closed) return;
+        if (changes.closed) {
+          changes.subscribe(current.id, req.headers['x-pickcode-version'] || '', res, knownVersion);
+          return;
+        }
+        if (!quietUntil(now()) && knownVersion && versionCode > knownVersion) {
+          res.writeHead(204, { 'Cache-Control': 'no-store', ...appVersionHeader(versionCode) });
+          res.end();
+          return;
+        }
+        changes.subscribe(current.id, req.headers['x-pickcode-version'] || '', res, knownVersion);
         return;
       }
       if (path === '/v1/device/diagnostics' && req.method === 'POST') {
@@ -568,7 +600,10 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
         requestInfo.get(req).metadataOnly = snapshot.metadataOnly === true;
         const etag = `"${hash(JSON.stringify(snapshot))}"`;
         const matches = (req.headers['if-none-match'] || '').split(',').map(t => t.trim().replace(/^W\//, '')).includes(etag);
-        send(res, matches ? 304 : 200, matches ? undefined : snapshot, { ETag: etag }); return;
+        const appVersion = url.searchParams.get('view') === 'compact' ? await appUpdates.versionCode() : undefined;
+        send(res, matches ? 304 : 200, matches ? undefined : snapshot, {
+          ETag: etag, ...appVersionHeader(appVersion)
+        }); return;
       }
       const detailPath = path.match(/^\/v1\/shipments\/([^/]+)\/logistics$/);
       if (detailPath && req.method === 'GET') {

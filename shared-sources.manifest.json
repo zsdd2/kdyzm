@@ -77,13 +77,13 @@
       "source": "android/app/build.gradle",
       "target": "app-source/pickcode/android/app/build.gradle",
       "kind": "text",
-      "sha256": "2a2443b0ae26617ce8dbda51de72c0ad961977d892163cd421347bcf9ef613ac"
+      "sha256": "1dad06c2c04d9c8c2898afcdd2c9087ce60faba7e8c8e34b9bd29535ce2f12f6"
     },
     {
       "source": "android/app/src/main/AndroidManifest.xml",
       "target": "app-source/pickcode/android/app/src/main/AndroidManifest.xml",
       "kind": "text",
-      "sha256": "e9ebafa1af15167470d835a3b0510d118d85c191482f91624e7b33ab2efed75e"
+      "sha256": "c8e687d7967882c51d2c70a72ab61f6e365645f93f89d8bfc3aaf13adfc4c8ea"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/AiTemplatePrivacy.java",
@@ -95,7 +95,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/AppUpdateManager.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/AppUpdateManager.java",
       "kind": "text",
-      "sha256": "77b8b973486ce7b4a0f7024035af9cea22a717d813a2fe85ad60d95f3b291c43"
+      "sha256": "4632a74d71f3e206a5dcb4e34e073d9af6d1dbb6f454a66b9a3eac99dcb4a43b"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/AppUpdateManifest.java",
@@ -104,10 +104,22 @@
       "sha256": "4f45b5c041abe2a1d33def904ff3a63c8b2199f4cd31a86aab2b442f427adc61"
     },
     {
+      "source": "android/app/src/main/java/local/pickcode/assistant/AppUpdateNotices.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/AppUpdateNotices.java",
+      "kind": "text",
+      "sha256": "a94ec0726bd1af01b7a74f5e14ead5d281e252b8d2f2bde50a08a1dd7da27ee0"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/AppUpdateRoutes.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/AppUpdateRoutes.java",
+      "kind": "text",
+      "sha256": "68ae45748286bbfcaa55befd0ae2afb090249741dc0c51a6493e0d1b9caf10df"
+    },
+    {
       "source": "android/app/src/main/java/local/pickcode/assistant/AppUpdateTransport.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/AppUpdateTransport.java",
       "kind": "text",
-      "sha256": "5f859c52105d476b33269a9657e1ce06bfc878cd11fa7014b23b50bb7ec91baf"
+      "sha256": "75186ede13ba47a046661f84dd2f3643a175f16f85bae6e5765edb39015b2d70"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/AssistantStore.java",
@@ -119,7 +131,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/BackendRoutes.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/BackendRoutes.java",
       "kind": "text",
-      "sha256": "748d00ad42740f921429745fa2f3f35bfa22383adb1f0ba8c8014ee714a7a43f"
+      "sha256": "1919aec867cd2493c84ca672801ecd14cb729dd0562236d36d0f5cb7d5561cb1"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/CollectionJobWarnings.java",
@@ -161,19 +173,19 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/MainActivity.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/MainActivity.java",
       "kind": "text",
-      "sha256": "f5b15475f7d18201edea474e65eee372ea0b116618b8fbd22eb39a08833c6d58"
+      "sha256": "6e4fa93baae283a67807d724cf9e10c321a7357d4085f4022f354a54c46e3ae1"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineChangeSubscription.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineChangeSubscription.java",
       "kind": "text",
-      "sha256": "ab346193af96688bd1588745ba9c1a0a825789dbb66d6b0b051059123ccb0a08"
+      "sha256": "e1d72e889ff0c8ae52362c236fb855e68ea6e65d180ed835e48fa15c74f7d95e"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineClient.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineClient.java",
       "kind": "text",
-      "sha256": "983d8a262e374dc4fc687823f8b963b5a89954bc829920338a0ae20cd198317b"
+      "sha256": "4c057620b9833565a966937d3176ce39a559efa6a5703802d2b8b6fad118a9ed"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineEndpoint.java",
@@ -185,7 +197,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
       "kind": "text",
-      "sha256": "0b6d3a6699dc082fa646d695986b996383057b9c2a5b73b18491813864ea8745"
+      "sha256": "a676eadb979721a5ec6e84a42e20e15ff301330c85c9815a7adeebd8c78c26f3"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
@@ -599,7 +611,7 @@
       "source": "App.vue",
       "target": "app-source/pickcode/App.vue",
       "kind": "text",
-      "sha256": "040ae1e38b63899fe82d0309d27b547348b5358c6fb3b597965ddec023fad052"
+      "sha256": "5816c9254b85a88e4d1f9881a15d8d4e8e35497132b000b1c8f262dce3759069"
     },
     {
       "source": "components/AiOptimizationPanel.vue",
@@ -611,7 +623,7 @@
       "source": "components/AppUpdate.vue",
       "target": "app-source/pickcode/components/AppUpdate.vue",
       "kind": "text",
-      "sha256": "19f18d4213ce8365717dd00fdc0509d763c8674d890a3df729fd3a5ffa68f33c"
+      "sha256": "45a66af599b89cbf442121eedd1d1e1e8da54a51cedd3c39d61fb4121c4554f0"
     },
     {
       "source": "components/EditDialog.vue",
@@ -719,19 +731,19 @@
       "source": "manifest.json",
       "target": "app-source/pickcode/manifest.json",
       "kind": "text",
-      "sha256": "93d459ddae9ee93b87e13fb1f3ac3f7f7e51b59ba30533ada752200ba3df7289"
+      "sha256": "502f3ee478871a05de55c85960d24477bc6b9262b058a3dd309b7f19f505b9b3"
     },
     {
       "source": "package-lock.json",
       "target": "app-source/pickcode/package-lock.json",
       "kind": "text",
-      "sha256": "f3c203effc20a6b9a7d2d8c7f388f26255b84824ea60ff74265100c61505fc2b"
+      "sha256": "443e6ee7470c87de6e0bd49315848178c9d38067cb3f258ac978411cdc5a9537"
     },
     {
       "source": "package.json",
       "target": "app-source/pickcode/package.json",
       "kind": "text",
-      "sha256": "232c50640c5044596319ce59702c3bdf62806d697221e4968920f42e02353bde"
+      "sha256": "03bf159ad242630ad257c9ff1b5bfee13cb23605e846a3261e8f273c4219957e"
     },
     {
       "source": "pages.json",
@@ -785,7 +797,7 @@
       "source": "pages/my/index.vue",
       "target": "app-source/pickcode/pages/my/index.vue",
       "kind": "text",
-      "sha256": "b4f12472cccd81e275adc38eaa63b6baa544a693042f0e3cfde73940aed6d01b"
+      "sha256": "4e41ef671cf04ed495e894ffe97b8ca1b2e53bdb7c25e294ef719f6073a4a770"
     },
     {
       "source": "pages/my/logistics-rules.vue",
@@ -923,7 +935,7 @@
       "source": "services/assistant.js",
       "target": "app-source/pickcode/services/assistant.js",
       "kind": "text",
-      "sha256": "5f6796161cdac9104c7e2b0f8788f46c28b1ec03b3a06f4ad025e0d7a4e8a9e0"
+      "sha256": "e355559d22d33abf1cfda394860c96a6c102bc74476d3ea1ad22e9ade374dd57"
     },
     {
       "source": "services/item-patch.js",
@@ -978,6 +990,12 @@
       "target": "app-source/pickcode/services/station-presentation.js",
       "kind": "text",
       "sha256": "04e04a2f4262af868cb599d7bd3a0cf1070af52649f2a36269376c0915ba7f3e"
+    },
+    {
+      "source": "services/update-prompt.js",
+      "target": "app-source/pickcode/services/update-prompt.js",
+      "kind": "text",
+      "sha256": "5fdf68d593b49986bc8d05127213e175184f82ff61ff7c7c874a254eeb3cdd2b"
     },
     {
       "source": "static/config-icons/1088.png",

@@ -38,6 +38,10 @@ final class BackendRoutes {
         }
         primary = nextPrimary; lan = nextLan; identity = String.valueOf(serviceId);
     }
+    synchronized String[] configuredOrigins() {
+        if (primary.isEmpty()) return new String[0];
+        return lan.isEmpty() ? new String[]{primary} : new String[]{lan, primary};
+    }
     synchronized String[] select(String networkKey) {
         if (primary.isEmpty()) return new String[0];
         if (lan.isEmpty()) return new String[]{primary};

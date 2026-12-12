@@ -48,7 +48,7 @@ public final class MainActivity extends Activity {
             "saveLogisticsRule", "toggleLogisticsRule", "deleteLogisticsRule", "resetLogisticsRules", "testLogisticsRule"));
     private static final Set<String> ONLINE_ACTIONS = new HashSet<>(Arrays.asList("bindOnline", "syncOnline", "refreshOrder", "unbindOnline", "previewPairing", "stationProposal"));
     private static final Set<String> UPDATE_ACTIONS = new HashSet<>(Arrays.asList("appUpdateStatus", "checkAppUpdate",
-            "downloadAppUpdate", "cancelAppUpdate", "installAppUpdate"));
+            "checkGithubUpdate", "downloadAppUpdate", "cancelAppUpdate", "installAppUpdate", "enableAppUpdateNotifications"));
     private WebView webView;
     private volatile boolean trustedPage;
     private String permissionRequestId;
@@ -77,6 +77,19 @@ public final class MainActivity extends Activity {
     private final ExecutorService onlineNetwork = Executors.newSingleThreadExecutor();
     private final ExecutorService pickupImages = Executors.newSingleThreadExecutor();
     private final Handler foreground = new Handler(Looper.getMainLooper());
+    private final AppUpdateNotices.Screen updateScreen = this::presentUpdate;
+    private AppUpdateNotices visibleNotices;
+    private boolean presentUpdate(long version) {
+        if (!pageReady || !canPresentUpdateInstaller()) return false;
+        webView.evaluateJavascript("window.pickcodePendingAppVersion=" + version
+                + ";window.dispatchEvent(new Event('pickcode-update'));", null);
+        return true;
+    }
+    private void resumeUpdates() {
+        if (!resumed || !pageReady) return;
+        visibleNotices = OnlineSyncManager.get(this).updates;
+        visibleNotices.resume(updateScreen);
+    }
     private final Runnable backgroundRefresh = () -> foreground.post(() -> {
         if (resumed && localSnapshotShown) notifyRefresh();
     });
@@ -150,6 +163,7 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String url) {
                 pageReady = trustedDocument(Uri.parse(url));
                 openPendingPickup();
+                resumeUpdates();
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -193,10 +207,17 @@ public final class MainActivity extends Activity {
                     AppUpdateManager updates = AppUpdateManager.get(MainActivity.this);
                     JSONObject result;
                     switch (action) {
-                        case "checkAppUpdate": result = updates.check(); break;
+                        case "checkAppUpdate": result = updates.check(false); break;
+                        case "checkGithubUpdate": result = updates.check(true); break;
                         case "downloadAppUpdate": result = updates.download(); break;
                         case "cancelAppUpdate": result = updates.cancel(); break;
                         case "installAppUpdate": result = updates.install(MainActivity.this); break;
+                        case "enableAppUpdateNotifications":
+                            runOnUiThread(() -> {
+                                if (canPresentUpdateInstaller()) AppUpdateNotices.enable(MainActivity.this);
+                            });
+                            result = updates.status();
+                            break;
                         default: result = updates.status();
                     }
                     reply(requestId, result, null);
@@ -571,6 +592,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        resumeUpdates();
         OnlineSyncManager.registerRefresh(backgroundRefresh);
         foreground.removeCallbacks(onlinePoll);
         copyWidgetWhenFocused();
@@ -604,6 +626,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause() {
         resumed = false;
+        if (visibleNotices != null) visibleNotices.pause(updateScreen);
+        visibleNotices = null;
         OnlineSyncManager.clearRefresh(backgroundRefresh);
         foreground.removeCallbacks(onlinePoll);
         super.onPause();

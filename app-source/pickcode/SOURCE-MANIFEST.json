@@ -77,8 +77,8 @@
     },
     {
       "path": "App.vue",
-      "size": 957,
-      "sha256": "f33018c7baf2f0e19a5e6090807bbb8f2ab791c46d83a3383435bef8cf9f9da2"
+      "size": 1171,
+      "sha256": "5644dce0fc2304c7661a33b7e8531d34602bb3e5fe046a58579accf27fe126b6"
     },
     {
       "path": "LICENSE",
@@ -88,12 +88,12 @@
     {
       "path": "android/app/build.gradle",
       "size": 4146,
-      "sha256": "2a2443b0ae26617ce8dbda51de72c0ad961977d892163cd421347bcf9ef613ac"
+      "sha256": "1dad06c2c04d9c8c2898afcdd2c9087ce60faba7e8c8e34b9bd29535ce2f12f6"
     },
     {
       "path": "android/app/src/main/AndroidManifest.xml",
-      "size": 3781,
-      "sha256": "e9ebafa1af15167470d835a3b0510d118d85c191482f91624e7b33ab2efed75e"
+      "size": 3858,
+      "sha256": "c8e687d7967882c51d2c70a72ab61f6e365645f93f89d8bfc3aaf13adfc4c8ea"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/AiTemplatePrivacy.java",
@@ -102,8 +102,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/AppUpdateManager.java",
-      "size": 14427,
-      "sha256": "77b8b973486ce7b4a0f7024035af9cea22a717d813a2fe85ad60d95f3b291c43"
+      "size": 14892,
+      "sha256": "4632a74d71f3e206a5dcb4e34e073d9af6d1dbb6f454a66b9a3eac99dcb4a43b"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/AppUpdateManifest.java",
@@ -111,9 +111,19 @@
       "sha256": "4f45b5c041abe2a1d33def904ff3a63c8b2199f4cd31a86aab2b442f427adc61"
     },
     {
+      "path": "android/app/src/main/java/local/pickcode/assistant/AppUpdateNotices.java",
+      "size": 6639,
+      "sha256": "a94ec0726bd1af01b7a74f5e14ead5d281e252b8d2f2bde50a08a1dd7da27ee0"
+    },
+    {
+      "path": "android/app/src/main/java/local/pickcode/assistant/AppUpdateRoutes.java",
+      "size": 1048,
+      "sha256": "68ae45748286bbfcaa55befd0ae2afb090249741dc0c51a6493e0d1b9caf10df"
+    },
+    {
       "path": "android/app/src/main/java/local/pickcode/assistant/AppUpdateTransport.java",
-      "size": 12734,
-      "sha256": "5f859c52105d476b33269a9657e1ce06bfc878cd11fa7014b23b50bb7ec91baf"
+      "size": 15014,
+      "sha256": "75186ede13ba47a046661f84dd2f3643a175f16f85bae6e5765edb39015b2d70"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/AssistantStore.java",
@@ -122,8 +132,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/BackendRoutes.java",
-      "size": 4134,
-      "sha256": "748d00ad42740f921429745fa2f3f35bfa22383adb1f0ba8c8014ee714a7a43f"
+      "size": 4324,
+      "sha256": "1919aec867cd2493c84ca672801ecd14cb729dd0562236d36d0f5cb7d5561cb1"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/CollectionJobWarnings.java",
@@ -157,18 +167,18 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/MainActivity.java",
-      "size": 45903,
-      "sha256": "1688db380872e7150417c00e6857a6fb5f99541e33b925257b67e51c22f78f15"
+      "size": 47199,
+      "sha256": "6f9bc5528f0756a775c03b812a9aae3af4368e0af34ea52440466c26f1e2960c"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineChangeSubscription.java",
-      "size": 2404,
-      "sha256": "ab346193af96688bd1588745ba9c1a0a825789dbb66d6b0b051059123ccb0a08"
+      "size": 8627,
+      "sha256": "e1d72e889ff0c8ae52362c236fb855e68ea6e65d180ed835e48fa15c74f7d95e"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineClient.java",
-      "size": 13254,
-      "sha256": "983d8a262e374dc4fc687823f8b963b5a89954bc829920338a0ae20cd198317b"
+      "size": 14274,
+      "sha256": "4c057620b9833565a966937d3176ce39a559efa6a5703802d2b8b6fad118a9ed"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineEndpoint.java",
@@ -177,8 +187,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
-      "size": 107342,
-      "sha256": "5e6faf4923e7c600fa9d6d22411269e1015171695ac13422fc8bd9a0a9cac183"
+      "size": 107646,
+      "sha256": "363426622b16f138b5aee203eab753c01e9bcc35ac3895b3e3eed8fa354d89dd"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
@@ -527,8 +537,8 @@
     },
     {
       "path": "components/AppUpdate.vue",
-      "size": 12670,
-      "sha256": "19f18d4213ce8365717dd00fdc0509d763c8674d890a3df729fd3a5ffa68f33c"
+      "size": 14600,
+      "sha256": "45a66af599b89cbf442121eedd1d1e1e8da54a51cedd3c39d61fb4121c4554f0"
     },
     {
       "path": "components/EditDialog.vue",
@@ -613,17 +623,17 @@
     {
       "path": "manifest.json",
       "size": 3242,
-      "sha256": "e33714762ea19dcc61b09f0cc49ed0f0275678356ae91d7baf4cd16e86e73393"
+      "sha256": "f617538e944693b9fbf38d2599a51d00aacf1b905161be7659130ffdf8576a20"
     },
     {
       "path": "package-lock.json",
       "size": 263601,
-      "sha256": "3d71730bfc5e496f7a4562e2ff171aa647eae291480afd7d2c8e30eb1bf535f9"
+      "sha256": "ea328bd12466b98aa8a318cf0288c70ab05db0b819b2c309133b9f13e36409c7"
     },
     {
       "path": "package.json",
       "size": 2193,
-      "sha256": "6a99f518de774f506a531fdfe116dd71d7ff41253d76e09c11ad14f217394ca4"
+      "sha256": "acc02c0be5e4bfbfb1f64d6f9a7c82ae891ad7967daa54025d960843fb18b8e6"
     },
     {
       "path": "pages.json",
@@ -667,8 +677,8 @@
     },
     {
       "path": "pages/my/index.vue",
-      "size": 8344,
-      "sha256": "431f75e26709c26aaf197f74365e26588aaaf8280de360a7680b6b0494810a92"
+      "size": 8718,
+      "sha256": "cbae6283728a348b6df1dba799297c0125fc51f16a5bb5fee1e4d6684d80dcdc"
     },
     {
       "path": "pages/my/logistics-rules.vue",
@@ -782,8 +792,8 @@
     },
     {
       "path": "services/assistant.js",
-      "size": 44541,
-      "sha256": "f2ba6ba30df55527c4ef7d0dc7b2f935b0a3957c8842648674686a74443d89f6"
+      "size": 44761,
+      "sha256": "b54eb5e608a7a7354a0a9f846851c28fd4aa8d25c67312342b8cc6a538bfd423"
     },
     {
       "path": "services/item-patch.js",
@@ -829,6 +839,11 @@
       "path": "services/station-presentation.js",
       "size": 4070,
       "sha256": "04e04a2f4262af868cb599d7bd3a0cf1070af52649f2a36269376c0915ba7f3e"
+    },
+    {
+      "path": "services/update-prompt.js",
+      "size": 1231,
+      "sha256": "5fdf68d593b49986bc8d05127213e175184f82ff61ff7c7c874a254eeb3cdd2b"
     },
     {
       "path": "static/config-icons/1088.png",

@@ -449,7 +449,8 @@ function requestTransport(action, payload = {}) {
     previewQueue = previewQueue.catch(() => {}).then(() => previewOnline(action, payload));
     return previewQueue;
   }
-  if (['appUpdateStatus', 'checkAppUpdate', 'downloadAppUpdate', 'cancelAppUpdate', 'installAppUpdate'].includes(action)) {
+  if (['appUpdateStatus', 'checkAppUpdate', 'checkGithubUpdate', 'downloadAppUpdate', 'cancelAppUpdate',
+    'installAppUpdate', 'enableAppUpdateNotifications'].includes(action)) {
     return Promise.resolve(browserUpdateStatus());
   }
   try {
@@ -499,10 +500,11 @@ export async function testLogisticsRule(rule, sample) { await ready(); return re
 export async function scanSms() { await ready(); return changed(await request('scan')); }
 export async function getRuntimeStatus() { await ready(); return request('status'); }
 export function getAppUpdateStatus() { return request('appUpdateStatus'); }
-export function checkAppUpdate() { return request('checkAppUpdate'); }
+export function checkAppUpdate(githubOnly = false) { return request(githubOnly === true ? 'checkGithubUpdate' : 'checkAppUpdate'); }
 export function downloadAppUpdate() { return request('downloadAppUpdate'); }
 export function cancelAppUpdate() { return request('cancelAppUpdate'); }
 export function installAppUpdate() { return request('installAppUpdate'); }
+export function enableAppUpdateNotifications() { return request('enableAppUpdateNotifications'); }
 export async function getOnlineStatus() {
   const firstRead = !initialized;
   await ready();

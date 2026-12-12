@@ -18,6 +18,7 @@
 <script>
 import packageInfo from '../../package.json' with { type: 'json' };
 import AppUpdate from '@/components/AppUpdate.vue';
+import { openPendingUpdate } from '@/services/update-prompt.js';
 import { getCachedSnapshot, getOverview, getAppUpdateStatus } from '@/services/assistant.js';
 
 export default {
@@ -33,9 +34,12 @@ export default {
   },
   onLoad() {
     uni.$on('assistant-changed', this.changed);
+    uni.$on('open-app-update', this.showPendingUpdate);
   },
+  onReady() { this.showPendingUpdate(); },
   onShow() {
     this.visible = true;
+    this.showPendingUpdate();
     this.loadStats();
     this.loadCurrentVersion();
   },
@@ -43,8 +47,12 @@ export default {
   onUnload() {
     this.visible = false;
     uni.$off('assistant-changed', this.changed);
+    uni.$off('open-app-update', this.showPendingUpdate);
   },
   methods: {
+    showPendingUpdate() {
+      if (this.visible && this.$refs?.appUpdate) openPendingUpdate(this.$refs.appUpdate);
+    },
     navigateTo(url) {
       uni.navigateTo({
         url,

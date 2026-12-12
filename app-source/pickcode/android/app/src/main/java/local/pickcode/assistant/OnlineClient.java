@@ -39,9 +39,19 @@ public final class OnlineClient {
         public final String etag;
         public final boolean notModified;
         public final int status;
-        Response(JSONObject body, String etag, boolean notModified) { this(body, etag, notModified, notModified ? 304 : 200); }
+        public final long appVersionCode;
+        Response(JSONObject body, String etag, boolean notModified) {
+            this(body, etag, notModified, notModified ? 304 : 200, 0);
+        }
         Response(JSONObject body, String etag, boolean notModified, int status) {
-            this.body = body; this.etag = etag; this.notModified = notModified; this.status = status;
+            this(body, etag, notModified, status, 0);
+        }
+        Response(JSONObject body, String etag, boolean notModified, int status, long appVersionCode) {
+            this.body = body;
+            this.etag = etag;
+            this.notModified = notModified;
+            this.status = status;
+            this.appVersionCode = appVersionCode;
         }
     }
     public Response request(String method, String path, JSONObject data, String etag) throws Exception {
@@ -58,6 +68,9 @@ public final class OnlineClient {
         }
     }
     HttpURLConnection changeRequest(String version) throws IOException {
+        return changeRequest(version, 0);
+    }
+    HttpURLConnection changeRequest(String version, long knownAppVersion) throws IOException {
         if (token == null || !version.matches("[a-f0-9]{64}")) throw new IOException("无效订阅");
         HttpURLConnection request = (HttpURLConnection) new URL(baseUrl + "/v1/device/changes").openConnection();
         request.setInstanceFollowRedirects(false);
@@ -66,6 +79,7 @@ public final class OnlineClient {
         request.setReadTimeout((int) OnlineSyncWindow.FALLBACK_MS);
         request.setRequestProperty("Authorization", "Bearer " + token);
         request.setRequestProperty("X-PickCode-Version", version);
+        if (knownAppVersion > 0) request.setRequestProperty("X-PickCode-App-Version", Long.toString(knownAppVersion));
         request.setRequestProperty("Accept-Encoding", "identity");
         return request;
     }
@@ -93,7 +107,7 @@ public final class OnlineClient {
             }
             int status = connection.getResponseCode();
             if (status == 304 && "GET".equals(method) && snapshotPath(path) && etag != null && !etag.isEmpty())
-                return new Response(null, etag, true, status);
+                return new Response(null, etag, true, status, appVersionCode(connection));
             if (status >= 300 && status < 400) throw new Failure("redirect_blocked", "同步地址发生跳转，请使用后台提供的 HTTPS 原始地址");
             if (status == 401) throw new Failure(token == null ? "binding_invalid" : "device_unauthorized",
                     token == null ? "绑定码无效或已过期，请从后台重新生成" : "设备授权已失效，请重新绑定；本地历史已保留");
@@ -128,8 +142,16 @@ public final class OnlineClient {
             JSONObject body;
             try (InputStream stream = connection.getInputStream()) { body = parse(readBounded(stream)); }
             String receivedEtag = connection.getHeaderField("ETag");
-            return new Response(body, OnlineEndpoint.validEtag(receivedEtag) ? receivedEtag : "", false, status);
+            return new Response(body, OnlineEndpoint.validEtag(receivedEtag) ? receivedEtag : "", false, status, appVersionCode(connection));
         } finally { connection.disconnect(); }
+    }
+    static long appVersionCode(HttpURLConnection connection) {
+        return parseAppVersion(connection.getHeaderField("X-PickCode-App-Version"));
+    }
+    static long parseAppVersion(String value) {
+        if (value == null || !value.matches("[1-9][0-9]{0,9}")) return 0;
+        long version = Long.parseLong(value);
+        return version <= 2_100_000_000L ? version : 0;
     }
     static boolean allowedRequest(String method, String path) {
         if (path == null || method == null) return false;

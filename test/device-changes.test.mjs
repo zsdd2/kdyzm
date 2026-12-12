@@ -83,12 +83,12 @@ test('device route coalesces changes, omits private data and suppresses revoked,
   const pending = await listen(first.dataVersion);
   assert.equal(pending.status, 200);
   f.set(FIXED_NOW + HOUR);
-  f.service.changes.runDue();
+  await f.service.changes.runDue();
   f.change(1, '快件正在转运');
   f.change(2, '运输途中');
-  f.service.changes.runDue();
+  await f.service.changes.runDue();
   f.set(FIXED_NOW + 2 * HOUR);
-  f.service.changes.runDue();
+  await f.service.changes.runDue();
   assert.deepEqual(await pending.json(), { changed: true });
   const next = await f.read(first.dataVersion);
   assert.equal(next.shipments.length, 2);
@@ -96,30 +96,163 @@ test('device route coalesces changes, omits private data and suppresses revoked,
   const overnight = await listen(next.dataVersion);
   f.change(1, '到达新站点');
   f.set(FIXED_NOW + 15 * HOUR);
-  f.service.changes.runDue();
+  await f.service.changes.runDue();
   assert.deepEqual(await overnight.json(), {});
   assert.equal((await listen(next.dataVersion)).status, 204);
   f.set(FIXED_NOW + 21 * HOUR);
   const revoked = await listen(next.dataVersion);
   f.service.store.revoke(f.device.deviceId || f.device.id);
   f.set(FIXED_NOW + 22 * HOUR);
-  f.service.changes.runDue();
+  await f.service.changes.runDue();
   assert.deepEqual(await revoked.json(), {});
 });
 
-test('no hourly scan without listeners; no response to unchanged checks; a closed request retires', () => {
+test('no hourly scan without listeners; no response to unchanged checks; a closed request retires', async () => {
   let now = FIXED_NOW, scans = 0;
   const version = 'a'.repeat(64);
   const changes = new DeviceChanges({ now: () => now, devices: () => [{ id: 'd' }], version: () => { scans++; return version; } });
   const res = Object.assign(new EventEmitter(), { writeHead() {}, flushHeaders() {}, end() { assert.fail('unexpected push'); } });
   changes.subscribe('d', version, res);
-  changes.runDue();
+  await changes.runDue();
   now += HOUR;
-  changes.runDue();
-  changes.runDue();
+  await changes.runDue();
+  await changes.runDue();
   assert.equal(scans, 1);
   res.emit('close');
   now += HOUR;
-  changes.runDue();
+  await changes.runDue();
   assert.equal(scans, 1);
+});
+
+test('close signals compatible reconnects, rejects late subscriptions and never revives closed responses', () => {
+  const version = 'a'.repeat(64);
+  const changes = new DeviceChanges({ now: () => FIXED_NOW, devices: () => [], version: () => version });
+  const response = Object.assign(new EventEmitter(), {
+    headersSent: false,
+    writeHead(status) { this.headersSent = true; this.status = status; },
+    flushHeaders() {},
+    end(body = '') { this.body = body; this.writableEnded = true; }
+  });
+  assert.equal(changes.subscribe('d', version, response, 317), true);
+  changes.close();
+  assert.equal(response.status, 200);
+  assert.equal(response.body, '{"reconnect":true}');
+  const late = Object.assign(new EventEmitter(), {
+    writeHead(status) { this.status = status; },
+    end(body = '') { this.body = body; this.writableEnded = true; }
+  });
+  assert.equal(changes.subscribe('late', version, late, 317), false);
+  assert.equal(late.status, 503);
+  assert.equal(late.body, '');
+  const destroyed = Object.assign(new EventEmitter(), { destroyed: true, writeHead() { assert.fail('write'); } });
+  assert.equal(changes.subscribe('destroyed', version, destroyed, 317), false);
+});
+
+test('existing compatible subscription wakes on a later valid bundled app version at its hourly check', async () => {
+  let now = FIXED_NOW, available = 317;
+  const version = 'a'.repeat(64);
+  const changes = new DeviceChanges({
+    now: () => now,
+    devices: () => [{ id: 'd' }],
+    version: () => version,
+    appVersion: async () => available
+  });
+  const response = Object.assign(new EventEmitter(), {
+    headersSent: false,
+    writeHead() { this.headersSent = true; },
+    flushHeaders() {},
+    end(body = '') { this.body = body; this.writableEnded = true; }
+  });
+  changes.subscribe('d', version, response, 317);
+  available = 318;
+  now += HOUR;
+  await changes.runDue();
+  assert.equal(response.body, '{"appVersion":318}');
+});
+
+test('an app version check cannot wake a replacement subscription or a now-quiet listener', async () => {
+  let now = FIXED_NOW, release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const version = 'a'.repeat(64);
+  const changes = new DeviceChanges({
+    now: () => now,
+    devices: () => [{ id: 'd' }],
+    version: () => version,
+    appVersion: () => gate
+  });
+  const response = () => Object.assign(new EventEmitter(), {
+    headersSent: false,
+    writeHead() { this.headersSent = true; },
+    flushHeaders() {},
+    end(body = '') { this.body = body; this.writableEnded = true; }
+  });
+  const first = response();
+  changes.subscribe('d', version, first, 317);
+  now += HOUR;
+  const checking = changes.runDue();
+  await new Promise(resolve => setImmediate(resolve));
+  const replacement = response();
+  changes.subscribe('d', version, replacement, 317);
+  release(318);
+  await checking;
+  assert.equal(first.body, '{}');
+  assert.equal(replacement.body, undefined);
+  let quietRelease;
+  const quietGate = new Promise(resolve => { quietRelease = resolve; });
+  const quietChanges = new DeviceChanges({
+    now: () => now,
+    devices: () => [{ id: 'quiet' }],
+    version: () => version,
+    appVersion: () => quietGate
+  });
+  const quiet = response();
+  quietChanges.subscribe('quiet', version, quiet, 317);
+  now += HOUR;
+  const quietChecking = quietChanges.runDue();
+  await new Promise(resolve => setImmediate(resolve));
+  now += 15 * HOUR;
+  quietRelease(318);
+  await quietChecking;
+  assert.equal(quiet.body, undefined);
+});
+
+test('a service closing while app version verification waits cannot register a stale subscription', async t => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let calls = 0;
+  const appUpdateHandler = Object.assign(async () => false, {
+    versionCode: () => ++calls === 1 ? Promise.resolve(undefined) : gate
+  });
+  const service = createService({
+    encryptionKey: randomBytes(32).toString('hex'),
+    adminToken: randomBytes(24).toString('hex'),
+    appUpdateHandler,
+    fixture: true,
+    now: () => FIXED_NOW,
+    scheduler: false
+  });
+  await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
+  t.after(() => service.close());
+  const account = service.store.saveAccount({
+    platform: 'jd', label: 'fixture', cookie: 'SYNTHETIC'
+  }, undefined, true);
+  const device = service.store.redeem(service.store.createPairing({
+    accountIds: [account.id]
+  }).code, 'device-a');
+  const origin = `http://127.0.0.1:${service.server.address().port}`;
+  const snapshot = await fetch(`${origin}/v1/snapshot?view=compact`, {
+    headers: { Authorization: `Bearer ${device.token}` }
+  });
+  const cursor = (await snapshot.json()).dataVersion;
+  const pending = fetch(`${origin}/v1/device/changes`, {
+    headers: {
+      Authorization: `Bearer ${device.token}`,
+      'X-PickCode-Version': cursor,
+      'X-PickCode-App-Version': '317'
+    }
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  service.changes.close();
+  release(318);
+  assert.equal((await pending).status, 503);
 });

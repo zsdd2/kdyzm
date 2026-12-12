@@ -31,6 +31,7 @@ const adapters = {
 
 for (const [platform, collect] of Object.entries(adapters)) {
   test(`${platform} own structured parcel codes survive server compact projection and client import independently`, t => {
+    t.mock.timers.enable({ apis: ['Date'], now });
     const store = new Store({ key: Buffer.alloc(32, 1), now: () => now });
     t.after(() => store.close());
     store.saveAccount({ platform, label: '合成账号', cookie: 'SYNTHETIC' }, 'account', true);
