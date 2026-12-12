@@ -77,7 +77,7 @@
       "source": "android/app/build.gradle",
       "target": "app-source/pickcode/android/app/build.gradle",
       "kind": "text",
-      "sha256": "45db5a02209b5944a4cbbd3ba2a8e137de91918bbbf842f9fcea4b31011831ba"
+      "sha256": "5276a7046abb7d5caa4e74261343a29d7b9b600d34263502a37acb3ee8596f5f"
     },
     {
       "source": "android/app/src/main/AndroidManifest.xml",
@@ -695,7 +695,7 @@
       "source": "core/pickcode-core.js",
       "target": "app-source/pickcode/core/pickcode-core.js",
       "kind": "text",
-      "sha256": "8e15b62e835df6d2f168ea9b17cacfa7733f853966d084dcaf01098119ccf7b1"
+      "sha256": "986cb061e7455a807d4341fa7f059389bed7b572f05303fb32c1bac645b48b21"
     },
     {
       "source": "docs/android-install.md",
@@ -731,19 +731,19 @@
       "source": "manifest.json",
       "target": "app-source/pickcode/manifest.json",
       "kind": "text",
-      "sha256": "5f0e8796bda562847313d8197ffd0250058391a81705caaa0c2dae944b711b02"
+      "sha256": "22f67c2edc18bee3fa1c174f86610a996f3b072eb98d7f72aa9a13ad65430ae3"
     },
     {
       "source": "package-lock.json",
       "target": "app-source/pickcode/package-lock.json",
       "kind": "text",
-      "sha256": "8b9e9eb6ec989e0b22c7c931574b260b17485d6dd93455a272974765be05ad1a"
+      "sha256": "e48066230e5df781421d6c219c3fffa34f88aae6dc8badcd016422cb2959a3be"
     },
     {
       "source": "package.json",
       "target": "app-source/pickcode/package.json",
       "kind": "text",
-      "sha256": "70fdb3cf339dee7a00a72c867a69e43d5413a92dfa42d0fdbbbdbefb62501b48"
+      "sha256": "32e32efeaaa87b090000e53e89bfb4bd7bd4b8b393c08566631fe172774851b8"
     },
     {
       "source": "pages.json",
@@ -761,7 +761,7 @@
       "source": "pages/index/index.vue",
       "target": "app-source/pickcode/pages/index/index.vue",
       "kind": "text",
-      "sha256": "6d204355f66f08f085137cfbb605238be3331481b023b3b53c915eaa8819ebf7"
+      "sha256": "36df530f92b6e33b77db497abcdc056df4ac34692f54c31b32a49daeb0e59d21"
     },
     {
       "source": "pages/my/about.vue",

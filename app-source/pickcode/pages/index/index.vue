@@ -1,5 +1,5 @@
 <template>
-  <view class="page-wrapper sf-page" @click="handlePageClick">
+  <view class="page-wrapper sf-page">
 
     <view class="container" :inert="notificationsOpen || stationChooserOpen || sourceOpen || shareOpen ? true : null">
       <view class="title-wrapper">
@@ -147,15 +147,17 @@
                   <!-- 已取按钮 -->
                   <button
                     class="picked-btn"
-                    role="button" tabindex="0"
+                    role="button" :tabindex="savingPickups[item.id] ? -1 : 0"
+                    :disabled="!!savingPickups[item.id]"
+                    :aria-busy="!!savingPickups[item.id]"
                     :class="{ 'is-picked': item.isPicked }"
                     @click.stop="togglePicked(item)"
                     @keydown.enter.prevent.stop="!$event.repeat && togglePicked(item)"
                     @keydown.space.prevent.stop="$event.preventDefault()"
                     @keyup.space.prevent.stop="togglePicked(item)"
                   >
-                    <text>{{ item.isPicked ? '已取' : item.totalCount > 1 || item.needsPickupAssignment ? '查看' : '取件' }}</text>
-                    <text v-if="item.isPicked" class="picked-icon">✓</text>
+                    <text>{{ pickupActionLabel(item) }}</text>
+                    <text v-if="item.isPicked && !savingPickups[item.id]" class="picked-icon">✓</text>
                   </button>
 
                   <!-- 更多操作按钮 -->
@@ -296,6 +298,7 @@ export default {
     return { sourceOpen: false, expandedTitles: {}, newCode: '', addingCode: false, packageCodes: [], snapshot: emptySnapshot(), dateShowActions: {}, expandedDates: {}, expandedStations: {}, pickupGrouping: 'station', sourceItem: null, detailRevision: 0, matchingOnOpen: false, journeyCompletions: {}, yizhanIcon,
       hydrated: false, backgroundSyncing: false, scanning: false, syncing: false, confirmingReceiptIds: {}, refreshProgressText: '更新中', syncMessage: '', syncErrors: { sms: '', online: '' }, pendingPickupId: '', ignoring: null, ignoreReason: '', savingIgnore: false, loadError: '',
       notificationsOpen: false, receiptDetailTarget: null, stationChooserOpen: false, shareOpen: false, shareIcon, notificationCategory: 'all', expandedReminderId: '', reviewNoticeIcon, notificationDismissals: readNotificationDismissals(),
+      savingPickups: Object.create(null),
       reducedMotion: typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches };
   },
   computed: {
@@ -364,6 +367,7 @@ export default {
   onBackPress() { if (this.shareOpen) { this.$refs.pickupShare.close(); return true; } if (this.stationChooserOpen) { this.$refs.stationChooser.close(); return true; } if(this.sourceOpen){this.$refs.sourcePopup.close();return true;} if (this.notificationsOpen) { this.closeNotifications(); return true; } },
   mounted() {
     this.labelCodeInput();
+    this.$el?.addEventListener?.('click', this.handlePageClick);
     this.$el?.addEventListener?.('keydown', this.inputActionKey);
     this.$el?.addEventListener?.('keyup', this.inputActionKey);
     this.$el?.addEventListener?.('keydown', this.notificationKeyboard);
@@ -372,6 +376,7 @@ export default {
   },
   beforeUnmount() {
     this.clearJourneyCompletions();
+    this.$el?.removeEventListener?.('click', this.handlePageClick);
     this.$el?.removeEventListener?.('keydown', this.inputActionKey);
     this.$el?.removeEventListener?.('keyup', this.inputActionKey);
     this.$el?.removeEventListener?.('keydown', this.notificationKeyboard);
@@ -411,7 +416,9 @@ export default {
       for (const [id, value] of Object.entries(this.journeyCompletions)) if (value.until > now && next.get(id)?.isPicked) retained[id] = value;
       for (const section of this.pickupSections) for (const previous of Object.values(this.visibleAddresses(section.addresses, this.expandedGroups[section.key])).flat()) {
         const item = next.get(previous.id);
-        if (!previous.isPicked && item?.isPicked) retained[item.id] = { until: now + JOURNEY_COMPLETION_MS, card: previous };
+        if (!previous.isPicked && item?.isPicked && !this.savingPickups[item.id]) {
+          retained[item.id] = { until: now + JOURNEY_COMPLETION_MS, card: previous };
+        }
       }
       this.journeyCompletions = retained; this.scheduleJourneyCompletions();
     },
@@ -543,7 +550,11 @@ export default {
       this.retainCompletedJourneys(snapshot);
       this.expandedDates = reconcileExpandedDates(this.packageCodes, snapshot.codes, this.expandedDates);
       this.expandedStations = reconcileExpandedStations(this.packageCodes, snapshot.codes, this.expandedStations);
-      if (this.onlineBindingKey(snapshot) !== this.onlineBindingKey()) { this.syncErrors.online = ''; this.syncMessage = ''; }
+      if (this.onlineBindingKey(snapshot) !== this.onlineBindingKey()) {
+        this.savingPickups = Object.create(null);
+        this.syncErrors.online = '';
+        this.syncMessage = '';
+      }
       if (snapshot.online?.lastSuccessAt > (this.snapshot.online?.lastSuccessAt || 0) && !snapshot.online?.error) this.syncErrors.online = '';
       if (snapshot.lastScanAt > (this.snapshot.lastScanAt || 0)) this.syncErrors.sms = '';
       this.snapshot = snapshot;
@@ -599,10 +610,28 @@ export default {
         try { this.applySnapshot(await mutate('remove',{ids:[item.id]})); } catch(error) { this.showError(error); }
       }});
     },
+    pickupActionLabel(item) {
+      if (this.savingPickups[item.id]) return this.savingPickups[item.id];
+      if (item.isPicked) return '已取';
+      return item.totalCount > 1 || item.needsPickupAssignment ? '查看' : '取件';
+    },
     async togglePicked(item) {
-      if(item.totalCount>1 || item.needsPickupAssignment){this.showSource(item);return;}
-      try { this.applySnapshot(await mutate('update', { id: item.id, patch: { isPicked: !item.isPicked } })); }
-      catch(error) { this.showError(error); }
+      const { id } = item, pending = this.savingPickups;
+      if (pending[id]) return;
+      const current = this.packageCodes.find(code => code.id === id);
+      if (!current || !!current.isPicked !== !!item.isPicked) return;
+      if (current.totalCount > 1 || current.needsPickupAssignment) return this.showSource(current);
+      const before = this.snapshot;
+      pending[id] = current.isPicked ? '撤销中' : '取件中';
+      try {
+        const saved = await mutate('update', { id, patch: { isPicked: !current.isPicked } });
+        // The change event normally applies the committed snapshot before the promise resolves.
+        if (this.snapshot === before) this.applySnapshot(saved);
+      } catch (error) {
+        if (pending === this.savingPickups) this.showError(error);
+      } finally {
+        delete pending[id];
+      }
     },
      async readSms() {
       if (this.scanning) return;
@@ -764,6 +793,7 @@ button[disabled] { opacity:.55; }
 .code-source { grid-column:2; grid-row:5; display:flex; flex-wrap:wrap; align-items:flex-start; gap:2px 7px; min-width:0; min-height:1.5em; color:var(--sf-muted); font-size:.75rem; line-height:1.5; }
 .picked-btn { grid-column:3; grid-row:4 / 6; align-self:end; min-height:48px; width:100%; margin:0; padding:11px 5px; display:flex; align-items:center; justify-content:center; gap:3px; border:1px solid #0764ee; border-radius:14px; background:var(--sf-blue); box-shadow:inset 0 1px 1px #ffffff3b, 0 5px 12px #0867ff15; color:white; font-size:1.0625rem; font-weight:650; line-height:1.4; }
 .picked-btn.is-picked { border-color:#d5dde7; background:#e1e8f1; box-shadow:none; color:#526477; font-size:.8125rem; }
+.picked-btn[disabled] { font-size:.8125rem; background:var(--sf-muted); color:white; box-shadow:none; }
 .picked-icon { font-size:.75rem; }
 .code-collected .code-text { color:#63748a; }
 .code-collected .cabinet-panel { background:#e8eef3; color:#55787d; border-color:#f6faff; }
