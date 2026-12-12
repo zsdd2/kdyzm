@@ -52,7 +52,17 @@ async function fixture(t, { request } = {}) {
   const prepare = async () => {
     if (prepared) return;
     service.recognition.observe(store.snapshot([account.id]));
-    for (const minutes of [5, 10, 15]) {
+    now += 5 * 60000;
+    service.recognition.runDue();
+    await service.recognition.running;
+    const morning = Date.parse('2026-11-09T06:00:00+08:00');
+    const deferred = service.recognition.tasks().find(task => task.target === 'arrival_time' && task.status === 'pending');
+    assert.equal(deferred.nextRetryAt, morning);
+    assert.equal(deferred.retryCount, 0);
+    assert.equal(collections, 0);
+    assert.equal(calls.length, 0);
+    now = morning;
+    for (const minutes of [0, 10, 15]) {
       now += minutes * 60000; service.recognition.runDue(); await service.recognition.running;
       assert.equal(calls.length, 0, 'the three collection rounds must finish before AI is dispatched');
     }
@@ -107,7 +117,7 @@ test('daily scope rejects future, returned and inactive samples without dispatch
   const rejected = [
     f.ingest({ description: `退回后${FRAGMENT}` }),
     f.ingest({ description: `预计${FRAGMENT}` }),
-    f.ingest({ time: NOW + 60 * 60000 }),
+    f.ingest({ time: NOW + 4 * 60 * 60000 }),
     f.ingest({ description: `已托管至${STATION}` }),
     f.ingest({ description: `已托管至${STATION}` }),
     f.ingest({ description: `已托管至${STATION}`, order: { orderDate: NOW - 46 * 86400000 } }),

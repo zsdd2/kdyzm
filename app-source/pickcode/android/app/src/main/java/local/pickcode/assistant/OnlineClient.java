@@ -57,6 +57,18 @@ public final class OnlineClient {
             return requestAt(baseUrl, method, path, data, etag);
         }
     }
+    HttpURLConnection changeRequest(String version) throws IOException {
+        if (token == null || !version.matches("[a-f0-9]{64}")) throw new IOException("无效订阅");
+        HttpURLConnection request = (HttpURLConnection) new URL(baseUrl + "/v1/device/changes").openConnection();
+        request.setInstanceFollowRedirects(false);
+        request.setUseCaches(false);
+        request.setConnectTimeout(4_000);
+        request.setReadTimeout((int) OnlineSyncWindow.FALLBACK_MS);
+        request.setRequestProperty("Authorization", "Bearer " + token);
+        request.setRequestProperty("X-PickCode-Version", version);
+        request.setRequestProperty("Accept-Encoding", "identity");
+        return request;
+    }
     private Response requestAt(String origin, String method, String path, JSONObject data, String etag) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(origin + path).openConnection();
         connection.setInstanceFollowRedirects(false); // Never forward a device token through a redirect, even within the origin.
@@ -68,6 +80,7 @@ public final class OnlineClient {
         connection.setRequestProperty("Accept-Encoding", "identity");
         connection.setUseCaches(false);
         if (token != null) connection.setRequestProperty("Authorization", "Bearer " + token);
+        if (path.startsWith("/v1/snapshot?view=compact")) connection.setRequestProperty("X-PickCode-Delta", "1");
         if (OnlineEndpoint.validEtag(etag) && !etag.isEmpty()) connection.setRequestProperty("If-None-Match", etag);
         try {
             if (data != null) {

@@ -257,9 +257,9 @@ export function createCookieSyncHandler({ store, jobs, configuration, now, rate,
         // Recheck the original grant after the replaced collector finishes; accepted shared jobs remain scheduler-owned.
         void running.then(() => {
           if (closed || store.account(account.id)?.credentialVersion !== version) return;
-          try { authorize(); jobs.request(account.id); } catch { /* Revocation or shutdown cancels the deferred request. */ }
+          try { authorize(); jobs.request(account.id, '', { automatic: true }); } catch { /* Revocation or shutdown cancels the deferred request. */ }
         }).catch(() => {});
-      } else job = jobs.request(account.id).job;
+      } else job = jobs.request(account.id, '', { automatic: true }).job;
     }
     return { changed, ...summary(db.prepare('SELECT * FROM cookie_sync_connections WHERE id=?').get(row.id)), ...(job ? { job } : {}) };
   };

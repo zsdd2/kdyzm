@@ -42,3 +42,27 @@ export function normalizeCabinetPickupCode(parcel) {
 }
 
 export const normalizeTaobaoPickupCode = normalizeCabinetPickupCode;
+
+export function projectPddCabinetPickupCode(pickupCode, view, pickedHistory) {
+  const station = view.station;
+  const arrived = view.status === 'arrived' && view.arrivalAt;
+  if (!pickupCode || station.conflict || view.deliveryMode === 'doorstep' || view.quality?.station?.reasonCode === 'STATION_CONFLICT') return pickupCode;
+  if (pickedHistory) {
+    if (!['signed', 'arrived'].includes(view.status) || !['station', 'locker'].includes(view.deliveryMode)) return pickupCode;
+    const parsed = structuredCode(pickupCode);
+    if (!parsed) return pickupCode;
+    const labels = cabinetLabels([station.rawName, station.subLocation, station.name].join(' '));
+    // A saved code belongs to this completed shipment. Only separate station evidence can supply its cabinet location.
+    if (!labels.size) return parsed.code;
+    if (labels.size !== 1 || !labels.has(parsed.cabinet)) return pickupCode;
+  } else if (!arrived) return pickupCode;
+  const formatted = normalizeCabinetPickupCode({ pickupCode, station: station.rawName });
+  if (formatted.pickupCode === pickupCode) return pickupCode;
+  const location = normalizeCabinetPickupCode({ pickupCode, station: station.subLocation });
+  if (location.pickupCode !== formatted.pickupCode) return pickupCode;
+  station.rawName = formatted.station;
+  station.subLocation = location.station;
+  if (!station.id) station.displayName = formatted.station;
+  view.deliveryMode = 'locker';
+  return formatted.pickupCode;
+}

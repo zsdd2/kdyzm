@@ -77,6 +77,9 @@ public final class MainActivity extends Activity {
     private final ExecutorService onlineNetwork = Executors.newSingleThreadExecutor();
     private final ExecutorService pickupImages = Executors.newSingleThreadExecutor();
     private final Handler foreground = new Handler(Looper.getMainLooper());
+    private final Runnable backgroundRefresh = () -> foreground.post(() -> {
+        if (resumed && localSnapshotShown) notifyRefresh();
+    });
     private final Runnable pickupSaveTimeout = () -> {
         if (pickupExport != null) {
             finishActivity(pickupExport.requestCode);
@@ -89,10 +92,8 @@ public final class MainActivity extends Activity {
             if (!onlineSyncInFlight && SecretStore.online(MainActivity.this).configured()) {
                 onlineSyncInFlight = true;
                 lastOnlineAttempt = android.os.SystemClock.elapsedRealtime();
-                notifySyncStatus();
-                syncPassive(null);
+                checkAutomaticPull();
             }
-            foreground.postDelayed(this, 60_000);
         }
     };
 
@@ -237,6 +238,24 @@ public final class MainActivity extends Activity {
                 });
             } catch (Exception malformed) { reply(requestId, null, "请求格式不正确"); }
         }
+    }
+
+    private void checkAutomaticPull() {
+        onlineNetwork.execute(() -> {
+            boolean reuse = false;
+            try { reuse = OnlineSyncManager.get(this).canReuseForeground(); }
+            catch (Exception ignored) { /* Fall back to the normal sync and its error reporting. */ }
+            boolean fresh = reuse;
+            runOnUiThread(() -> {
+                synchronized (passiveRequests) {
+                    if (passiveBatches > 0) return;
+                    onlineSyncInFlight = false;
+                    if (!resumed || isDestroyed()) return;
+                    if (fresh) notifyRefresh();
+                    else syncPassive(null);
+                }
+            });
+        });
     }
 
     private void syncPassive(String requestId) {
@@ -552,6 +571,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        OnlineSyncManager.registerRefresh(backgroundRefresh);
         foreground.removeCallbacks(onlinePoll);
         copyWidgetWhenFocused();
         foregroundStarted = false;
@@ -563,7 +583,7 @@ public final class MainActivity extends Activity {
         foregroundStarted = true;
         notifySyncStatus();
         long elapsed = android.os.SystemClock.elapsedRealtime() - lastOnlineAttempt;
-        foreground.postDelayed(onlinePoll, lastOnlineAttempt == 0 ? 0 : Math.max(0, 60_000 - elapsed));
+        if (lastOnlineAttempt == 0 || elapsed >= 60_000) foreground.post(onlinePoll);
         displayRefreshInFlight = true;
         PickCodeApplication.IO.execute(() -> {
             try {
@@ -582,7 +602,12 @@ public final class MainActivity extends Activity {
             }
         });
     }
-    @Override protected void onPause() { resumed = false; foreground.removeCallbacks(onlinePoll); super.onPause(); }
+    @Override protected void onPause() {
+        resumed = false;
+        OnlineSyncManager.clearRefresh(backgroundRefresh);
+        foreground.removeCallbacks(onlinePoll);
+        super.onPause();
+    }
     boolean canPresentUpdateInstaller() { return trustedPage && resumed && !isFinishing() && !isDestroyed(); }
     private void notifyRefresh() {
         if (trustedPage && !isDestroyed()) webView.evaluateJavascript("window.dispatchEvent(new Event('pickcode-resume'));", null);

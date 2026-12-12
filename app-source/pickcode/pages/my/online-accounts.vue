@@ -9,7 +9,10 @@
       <view class="account-content"><text class="section-title">{{ platformName(account.platform) }} · {{ account.label || '我的账号' }}</text><text v-if="account.familyName" class="family-tag">{{ account.familyName }}</text><text :class="['hint',{expired:account.status==='expired'}]">{{ account.status === 'expired' ? '登录已失效 · 请前往后台更新' : account.status==='error' ? '采集异常' : account.lastSuccessAt ? '最近采集成功' : '尚未采集' }}{{ account.lastSuccessAt ? ' · '+time(account.lastSuccessAt)+' 更新' : '' }}</text><text v-if="account.error" class="hint expired">{{ account.error }}</text><view class="buttons"><button class="secondary" :disabled="working" @click="openAdmin">{{ account.status==='expired' ? '前往后台更新' : '管理' }}</button></view></view>
     </view>
     <view class="section sf-surface" v-if="online.bound">
-      <text class="section-title">当前设备</text><text class="hint">{{ online.baseUrl }}</text><text class="hint">最近成功同步：{{ time(online.lastSuccessAt) }}</text><text class="hint">后台约每小时更新；打开应用时检查已有快照。</text>
+      <text class="section-title">当前设备</text>
+      <text class="hint">{{ online.baseUrl }}</text>
+      <text class="hint">最近成功同步：{{ time(online.lastSuccessAt) }}</text>
+      <text class="hint">有变化时整点同步，未收到通知约每 6 小时检查一次。北京时间 0–6 点暂停自动同步，仍可手动刷新。</text>
       <view class="buttons"><button class="primary" :disabled="working" @click="sync">{{ busy ? '处理中…' : '立即同步' }}</button><button class="secondary" :disabled="working" @click="unbind">解除设备绑定</button></view>
     </view>
     <view v-if="!loading" class="section sf-surface">

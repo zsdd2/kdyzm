@@ -1,8 +1,10 @@
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureLocalState } from "./init-local-state.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+await ensureLocalState(projectRoot);
 const requiredScripts = [
   "ai:status",
   "ai:task",

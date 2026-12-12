@@ -17,10 +17,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Serializes device sessions, not the SQLite store; every network request occurs outside store transactions. */
 public final class OnlineSyncManager {
-    static final int IMPORT_VERSION = 328;
+    static final int IMPORT_VERSION = 329;
     private static final int MAX_JOBS = 100;
     private static final ExecutorService STATION_UPLOADS = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "pickcode-station-fragments");
@@ -34,13 +35,24 @@ public final class OnlineSyncManager {
     private final AssistantStore store;
     private final BackendRoutes routes = new BackendRoutes(BuildConfig.DEBUG);
     private final InteractionDiagnostics diagnostics;
+    private final OnlineChangeSubscription subscription = new OnlineChangeSubscription(System::currentTimeMillis);
+    private static final AtomicReference<Runnable> backgroundRefresh = new AtomicReference<>();
+    static void registerRefresh(Runnable refresh) { backgroundRefresh.set(refresh); }
+    static void clearRefresh(Runnable refresh) { backgroundRefresh.compareAndSet(refresh, null); }
     // A 304 keeps this coverage; omitted jobs and a restarted process still use the legacy status endpoint.
     private final Set<String> snapshotJobIds = new HashSet<>();
     private long connectionCheckedAt;
     private volatile long sessionGeneration;
     private final Object syncRequests = new Object();
     private FutureTask<String> passiveSync;
+    private PullIntent passiveIntent;
     private long passiveSyncGeneration;
+    private interface CollectionCheck { boolean allowed(); }
+    private static final class PullIntent {
+        volatile boolean foreground;
+        boolean closed;
+        PullIntent(boolean foreground) { this.foreground = foreground; }
+    }
     private boolean stationUploadRunning;
     private boolean matchingFeedbackUploadRunning;
     private boolean recognitionUploadRunning;
@@ -91,6 +103,7 @@ public final class OnlineSyncManager {
     }
     private void rotateAiSession() {
         sessionGeneration++;
+        subscription.cancel();
         snapshotJobIds.clear();
         diagnostics.retireSession();
         try { OnlineSyncScheduler.cancelEnhancement(context); }
@@ -293,18 +306,63 @@ public final class OnlineSyncManager {
     }
     public JSONObject sync(boolean force) throws Exception {
         if (force) { synchronized (this) { return synchronize(true, null); } }
+        return syncPassive(true);
+    }
+    JSONObject syncPeriodic() throws Exception {
+        return refreshVisible(syncPassive(false));
+    }
+    synchronized JSONObject syncPush(String session) throws Exception {
+        if (session == null || session.isEmpty() || !session.equals(scheduledSessionKey()) || OnlineSyncWindow.quiet(System.currentTimeMillis()))
+            return store.displaySnapshot();
+        return refreshVisible(synchronize(false, null, () -> false, "passive"));
+    }
+    private JSONObject refreshVisible(JSONObject snapshot) {
+        Runnable refresh = backgroundRefresh.get();
+        if (refresh != null) refresh.run();
+        return snapshot;
+    }
+    boolean canReuseForeground() throws Exception {
+        return canReusePull(store.committedOnline(), System.currentTimeMillis(), true);
+    }
+    private boolean canReusePull(JSONObject online, long now, boolean foreground) throws Exception {
+        if (!secrets.configured() || metadata.getInt("importVersion", 0) != IMPORT_VERSION || !online.optBoolean("bound")
+                || !metadata.getString("baseUrl", "").equals(online.optString("baseUrl"))
+                || !metadata.getString("deviceId", "").equals(online.optString("deviceId"))) return false;
+        long last = online.optLong("lastSuccessAt");
+        if (last <= 0 || now < last || now - last >= (foreground ? 60_000L : 15_000L)
+                || (last + 28_800_000L) / 86_400_000L != (now + 28_800_000L) / 86_400_000L
+                || !online.optString("errorCode").isEmpty() || online.optInt("pendingCount") > 0 || online.optBoolean("needsPickupSync")) return false;
+        JSONObject receipt = online.optJSONObject("ruleReceiptBatch");
+        if (receipt == null || receipt.optBoolean("pending")) return false;
+        JSONArray jobs = safeJobs(online.optJSONArray("jobs"));
+        for (int i = 0; i < jobs.length(); i++) if (pendingJob(jobs.getJSONObject(i))) return false;
+        return !foreground || !needsConditionalSync(online, jobs, now);
+    }
+    private boolean collectionAllowed(PullIntent intent) {
+        synchronized (syncRequests) {
+            // A late foreground request must not join a round that already skipped a due collection.
+            if (!intent.foreground) intent.closed = true;
+            return intent.foreground;
+        }
+    }
+    private synchronized String pullOnce(long generation, PullIntent intent) throws Exception {
+        if (generation != sessionGeneration) return store.snapshot().toString();
+        if (!intent.foreground && canReusePull(store.committedOnline(), System.currentTimeMillis(), false)) {
+            JSONObject saved = store.displaySnapshot();
+            if (!OnlineSyncScheduler.hasUploads(saved) && !collectionAllowed(intent)) return saved.toString();
+        }
+        return synchronize(false, null, () -> collectionAllowed(intent), "passive").toString();
+    }
+    private JSONObject syncPassive(boolean allowCollection) throws Exception {
         FutureTask<String> request;
         synchronized (syncRequests) {
             long generation = sessionGeneration;
-            if (passiveSync == null || passiveSync.isDone() || passiveSyncGeneration != generation) {
+            if (passiveSync == null || passiveSync.isDone() || passiveSyncGeneration != generation || allowCollection && passiveIntent.closed) {
                 passiveSyncGeneration = generation;
-                passiveSync = new FutureTask<>(() -> {
-                    synchronized (this) {
-                        // A request queued before re-binding must not act on the replacement session.
-                        return (generation == sessionGeneration ? synchronize(false, null) : store.snapshot()).toString();
-                    }
-                });
-            }
+                PullIntent intent = new PullIntent(allowCollection);
+                passiveIntent = intent;
+                passiveSync = new FutureTask<>(() -> pullOnce(generation, intent));
+            } else if (allowCollection) passiveIntent.foreground = true;
             request = passiveSync;
         }
         request.run();
@@ -319,9 +377,11 @@ public final class OnlineSyncManager {
         }
     }
     synchronized JSONObject syncStationEnhancement(String session) throws Exception {
-        JSONObject snapshot = store.snapshot();
+        JSONObject snapshot = store.displaySnapshot();
         if (session == null || session.isEmpty() || !session.equals(aiSessionKey()) || !enhancementEnabled(snapshot)) return snapshot;
-        return synchronize(false, null, false, "enhancement");
+        if (!OnlineSyncScheduler.hasUploads(snapshot) && canReusePull(snapshot.getJSONObject("online"), System.currentTimeMillis(), false))
+            return snapshot;
+        return synchronize(false, null, () -> false, "enhancement");
     }
     public synchronized JSONObject refreshOrder(String id) throws Exception {
         if (id == null || id.isEmpty() || id.length() > 200)
@@ -388,20 +448,18 @@ public final class OnlineSyncManager {
         }
     }
     private JSONObject synchronize(boolean force, String localOrderId) throws Exception {
-        return synchronize(force, localOrderId, true, localOrderId == null ? (force ? "manual" : "passive") : "order");
+        return synchronize(force, localOrderId, () -> true, localOrderId == null ? (force ? "manual" : "passive") : "order");
     }
-    private JSONObject synchronize(boolean force, String localOrderId, boolean allowCollection) throws Exception {
-        return synchronize(force, localOrderId, allowCollection, localOrderId == null ? (force ? "manual" : "passive") : "order");
-    }
-    private JSONObject synchronize(boolean force, String localOrderId, boolean allowCollection, String reason) throws Exception {
+    private JSONObject synchronize(boolean force, String localOrderId, CollectionCheck allowCollection, String reason) throws Exception {
         InteractionDiagnostics.Operation operation = diagnostics.begin(reason);
         JSONObject result = null;
         boolean completed = false;
         try {
             result = synchronizeCore(force, localOrderId, allowCollection, operation);
             JSONObject online = result == null ? null : result.optJSONObject("online");
-            if (online != null && !online.optString("errorCode").isEmpty())
-                operation.fail("sync", new OnlineClient.Failure(online.optString("errorCode"), ""));
+            String errorCode = online == null ? "" : online.optString("errorCode");
+            if (!errorCode.isEmpty() && !CollectionJobWarnings.isCollectionWarning(errorCode))
+                operation.fail("sync", new OnlineClient.Failure(errorCode, ""));
             completed = true;
             return result;
         } catch (Exception failure) {
@@ -415,7 +473,8 @@ public final class OnlineSyncManager {
             }
         }
     }
-    private JSONObject synchronizeCore(boolean force, String localOrderId, boolean allowCollection, InteractionDiagnostics.Operation operation) throws Exception {
+    private JSONObject synchronizeCore(boolean force, String localOrderId, CollectionCheck allowCollection,
+                                       InteractionDiagnostics.Operation operation) throws Exception {
         if (!secrets.configured()) return localOrderId == null ? store.snapshot()
                 : recordFailure(new OnlineClient.Failure("not_bound", "请先绑定线上账号，再刷新此订单"));
         try {
@@ -424,14 +483,16 @@ public final class OnlineSyncManager {
             catch (Exception unavailable) { throw new OnlineClient.Failure("credentials_unavailable", "设备凭证无法解密，请重新绑定；本地历史已保留"); }
             OnlineClient client = routedClient(token);
             // Recover a binding saved just before a process stop, without resetting an existing cursor.
-            JSONObject binding = store.snapshot().getJSONObject("online");
+            JSONObject binding = store.committedOnline();
             String baseUrl = metadata.getString("baseUrl", ""), deviceId = metadata.getString("deviceId", "");
-            if (!binding.optBoolean("bound") || !baseUrl.equals(binding.optString("baseUrl")) || !deviceId.equals(binding.optString("deviceId")))
+            boolean sameBinding = binding.optBoolean("bound") && baseUrl.equals(binding.optString("baseUrl")) && deviceId.equals(binding.optString("deviceId"));
+            CollectionJobWarnings priorWarnings = new CollectionJobWarnings(sameBinding ? binding.optJSONArray("jobs") : null);
+            if (!sameBinding)
                 store.dispatch("syncMeta", new JSONObject().put("bound", true).put("baseUrl", baseUrl).put("deviceId", deviceId), operation);
             boolean start = force || localOrderId != null;
             // Refresh authorization before reading queued operations or jobs; revoked family work must not block other families.
-            JSONObject latest = pullSnapshot(client, metadata.getInt("importVersion", 0) < IMPORT_VERSION || start, operation);
-            JSONArray queued = store.snapshot().optJSONArray("operations");
+            JSONObject latest = pullSnapshot(client, !sameBinding, operation);
+            JSONArray queued = store.queuedOperations();
             if (queued != null) for (int offset = 0; offset < queued.length(); offset += 100) {
                 JSONArray batch = operationBatch(queued, offset);
                 long operationStartedAt = android.os.SystemClock.elapsedRealtime();
@@ -464,9 +525,9 @@ public final class OnlineSyncManager {
                     throw failure;
                 }
             }
-            JSONObject online = store.snapshot().optJSONObject("online");
+            JSONObject online = store.committedOnline();
             JSONArray jobs = authorizedJobs(safeJobs(online == null ? null : online.optJSONArray("jobs")), latest == null ? online : latest);
-            boolean conditional = allowCollection && !start && needsConditionalSync(online, jobs, System.currentTimeMillis());
+            boolean conditional = !start && needsConditionalSync(online, jobs, System.currentTimeMillis()) && allowCollection.allowed();
             boolean poll = !start && needsJobPolling(jobs, snapshotJobIds);
             if (start || conditional) {
                 if (!hasCapability(online, "syncJobs") || (localOrderId != null && !hasCapability(online, "orderRefresh")))
@@ -519,18 +580,31 @@ public final class OnlineSyncManager {
             acknowledgeStationRules(client);
             long now = System.currentTimeMillis();
             // Snapshot import may have retired an old cooldown after a newer account success.
-            JSONObject refreshed = store.snapshot().getJSONObject("online");
+            JSONObject refreshed = store.committedOnline();
             jobs = authorizedJobs(safeJobs(refreshed.optJSONArray("jobs")), latest == null ? refreshed : latest);
-            String jobError = jobsError(jobs);
+            CollectionJobWarnings warnings = new CollectionJobWarnings(jobs);
             JSONObject snapshot = store.dispatch("syncMeta", new JSONObject()
-                    .put("jobs", jobs).put("lastSuccessAt", now).put("errorCode", jobError.isEmpty() ? "" : "collection_incomplete").put("error", jobError), operation);
+                    .put("jobs", jobs).put("lastSuccessAt", now).put("errorCode", warnings.message.isEmpty() ? "" : "collection_incomplete")
+                    .put("error", warnings.message), operation);
             WidgetRenderer.updateAll(context);
-            OnlineSyncScheduler.configureEnhancement(context, snapshot);
-            scheduleStationCandidates();
-            scheduleMatchingFeedback();
-            scheduleRecognitionIssues();
+            afterPull(client, snapshot, now);
+            if (warnings.hasNewFailureSince(priorWarnings)) operation.fail("sync", new OnlineClient.Failure("collection_incomplete", ""));
             return snapshot;
         } catch (Exception failure) { operation.fail("sync", failure); return recordFailure(failure); }
+    }
+    private void afterPull(OnlineClient client, JSONObject snapshot, long now) {
+        try {
+            OnlineSyncScheduler.onPullSuccess(context, now);
+            OnlineSyncScheduler.configureEnhancement(context, snapshot);
+            if (OnlineSyncWindow.quiet(now)) { subscription.cancel(); return; }
+            if (OnlineSyncScheduler.stationPending(snapshot)) scheduleStationCandidates();
+            if (OnlineSyncScheduler.feedbackPending(snapshot)) scheduleMatchingFeedback();
+            if (OnlineSyncScheduler.recognitionPending(snapshot)) scheduleRecognitionIssues();
+            JSONObject online = store.committedOnline();
+            if (!hasCapability(online, "hourly_changes_v1")) { subscription.cancel(); return; }
+            String session = aiSessionKey();
+            subscription.listen(client, online.optString("dataVersion"), () -> OnlineSyncScheduler.onPush(context, session));
+        } catch (Exception unavailable) { /* Scheduling cannot roll back a committed pull. */ }
     }
     static boolean needsConditionalSync(JSONObject online, JSONArray jobs, long now) throws Exception {
         if (!hasCapability(online, "conditionalSync")) return false;
@@ -553,8 +627,8 @@ public final class OnlineSyncManager {
         return false;
     }
     private JSONObject pullSnapshot(OnlineClient client, boolean full, InteractionDiagnostics.Operation operation) throws Exception {
-        JSONObject current = store.snapshot().getJSONObject("online");
-        if (current.optBoolean("needsPickupSync")) full = true;
+        JSONObject current = store.committedOnline();
+        if (current.optBoolean("needsPickupSync") || metadata.getBoolean("recoverSnapshot", false)) full = true;
         if (metadata.getInt("importVersion", 0) < IMPORT_VERSION) {
             if (!metadata.edit().remove("etag").commit()) {
                 IllegalStateException failure = new IllegalStateException("无法重置同步游标");
@@ -583,6 +657,11 @@ public final class OnlineSyncManager {
         long validationStartedAt = android.os.SystemClock.elapsedRealtime();
         try {
             validateSnapshot(response.body);
+            if (response.body.has("delta")) {
+                JSONObject delta = response.body.optJSONObject("delta");
+                if (delta == null || metadataOnly || version.isEmpty() || !version.equals(delta.optString("base"))
+                        || !hasCapability(response.body, "shipment_delta_v1")) throw invalidResponse();
+            }
             if (response.body.optBoolean("metadataOnly") && !version.equals(response.body.optString("dataVersion")))
                 throw invalidResponse();
             if (response.body.getLong("serverRevision") < Math.max(current.optLong("serverRevision", -1), current.optLong("metadataRevision", -1)))
@@ -596,6 +675,7 @@ public final class OnlineSyncManager {
             operation.version(response.body.optString("dataVersion"));
             operation.record("validation", android.os.SystemClock.elapsedRealtime() - validationStartedAt, true);
         } catch (Exception failure) {
+            recoverDelta(response.body);
             operation.fail("validation", failure);
             operation.record("validation", android.os.SystemClock.elapsedRealtime() - validationStartedAt, false);
             throw failure;
@@ -607,6 +687,7 @@ public final class OnlineSyncManager {
             else store.dispatch("syncImport", new JSONObject().put("snapshot", response.body).put("syncedAt", System.currentTimeMillis()).put("importVersion", IMPORT_VERSION), operation);
             operation.record("import", android.os.SystemClock.elapsedRealtime() - importStartedAt, true);
         } catch (Exception failure) {
+            recoverDelta(response.body);
             operation.fail("import", failure);
             operation.record("import", android.os.SystemClock.elapsedRealtime() - importStartedAt, false);
             throw failure;
@@ -614,7 +695,7 @@ public final class OnlineSyncManager {
         // Neither an old server revision nor an unsuccessful import may advance the conditional cursor.
         long cursorStartedAt = android.os.SystemClock.elapsedRealtime();
         try {
-            if (!metadata.edit().putString("etag", response.etag).putInt("importVersion", IMPORT_VERSION).commit())
+            if (!metadata.edit().remove("recoverSnapshot").putString("etag", response.etag).putInt("importVersion", IMPORT_VERSION).commit())
                 throw new IllegalStateException("无法保存同步游标");
             operation.record("cursor_commit", android.os.SystemClock.elapsedRealtime() - cursorStartedAt, true);
         } catch (Exception failure) {
@@ -627,9 +708,14 @@ public final class OnlineSyncManager {
         if (includedJobs != null) for (int i = 0; i < includedJobs.length(); i++) snapshotJobIds.add(includedJobs.getJSONObject(i).getString("id"));
         return response.body;
     }
+    private void recoverDelta(JSONObject response) {
+        if (response != null && response.has("delta")) metadata.edit().putBoolean("recoverSnapshot", true).apply();
+    }
     private void acknowledgeStationRules(OnlineClient client) {
         try {
-            JSONObject receipt = store.dispatch("stationRuleReceiptBatch", new JSONObject());
+            JSONObject receipt = store.committedOnline().optJSONObject("ruleReceiptBatch");
+            // Displays written by older builds have no receipt summary yet.
+            if (receipt == null) receipt = store.dispatch("stationRuleReceiptBatch", new JSONObject());
             if (!receipt.optBoolean("pending")) return;
             JSONObject body = new JSONObject().put("stationRulesVersion", receipt.getLong("stationRulesVersion"))
                     .put("serverLogisticsRulesVersion", receipt.getLong("serverLogisticsRulesVersion"));
@@ -1370,15 +1456,7 @@ public final class OnlineSyncManager {
     }
     static boolean pendingJob(JSONObject job) { return "queued".equals(job.optString("state")) || "running".equals(job.optString("state")); }
     static String jobsError(JSONArray jobs) {
-        String cooldownError = "";
-        for (int i = 0; i < jobs.length(); i++) {
-            JSONObject job = jobs.optJSONObject(i);
-            if (job != null && !pendingJob(job) && !job.optString("error").isEmpty()) {
-                if ("cooldown".equals(job.optString("state"))) cooldownError = job.optString("error");
-                else return job.optString("error");
-            }
-        }
-        return cooldownError;
+        return new CollectionJobWarnings(jobs).message;
     }
     static boolean validDate(String date) {
         if (date == null || !date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) return false;

@@ -79,6 +79,60 @@ test('compact snapshots reject malformed cursors before reading entities', () =>
   assert.throws(() => clientSnapshot(snapshotFixture(), 'bad-cursor'), error => error.code === 'INVALID_CURSOR' && error.status === 400);
 });
 
+test('scheduled snapshot preloads saved histories and a subsequent update replaces the local card without a detail request', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { store, account } = detailFixture(t, [event(NOW - 2000, '合成轨迹一')]);
+  await import(new URL(existsSync(new URL('../../core/load-core.mjs', import.meta.url))
+    ? '../../core/load-core.mjs' : '../app-source/pickcode/core/load-core.mjs', import.meta.url));
+  let state = '';
+  const call = (action, payload = {}) => {
+    const response = JSON.parse(globalThis.PickCodeCore.dispatch(state, JSON.stringify({ action, payload })));
+    state = JSON.stringify(response.state); return response.result;
+  };
+  const savedSnapshot = () => ({ ...store.snapshot([account.id]), serverLogisticsRulesVersion: 0 });
+  const first = clientSnapshot(savedSnapshot());
+  assert.equal(first.shipments[0].logisticsDetails.logisticsEvents.length, 1);
+  call('syncMeta', { bound: true, baseUrl: 'https://fixture.example', deviceId: 'fixture', accounts: first.accounts });
+  let result = call('syncImport', { snapshot: first, importVersion: 329 });
+  let ship = result.packages[0].shipments[0];
+  assert.equal(ship.detailState, 'loaded');
+  assert.equal(ship.logisticsEvents[0].description, '合成轨迹一');
+  store.importResult(account.id, { orders: [], shipments: [{ platformOrderId: 'order-a', platformPackageKey: 'package-a',
+    waybillNo: 'SYNTHETIC-A', status: 'transit', logisticsState: 'ok', logisticsCheckedAt: NOW,
+    logisticsEvents: [event(NOW - 1000, '合成轨迹二'), event(NOW - 2000, '合成轨迹一')] }] });
+  const second = clientSnapshot(savedSnapshot(), first.dataVersion);
+  assert.equal(second.metadataOnly, false);
+  result = call('syncImport', { snapshot: second, importVersion: 329 });
+  ship = result.packages[0].shipments[0];
+  assert.equal(ship.detailState, 'loaded'); assert.equal(ship.logisticsEvents.length, 2);
+  assert.equal(ship.logisticsEvents[0].description, '合成轨迹二');
+  assert.equal(call('snapshot').packages[0].shipments[0].logisticsEvents.length, 2);
+  assert.equal(clientSnapshot(savedSnapshot(), second.dataVersion).metadataOnly, true);
+  assert.deepEqual(result.operations, []);
+});
+
+test('inline histories stay within a global budget and prioritize unreceived parcels', () => {
+  const input = snapshotFixture();
+  input.shipments = Array.from({ length: 80 }, (_, i) => ({ ...input.shipments[0], id: 'ship-' + i,
+    picked: i < 60, platformView: { evidenceKey: 'e-' + i },
+    logisticsEvents: Array.from({ length: 100 }, (_, j) => event(NOW - j * 1000, '合成物流节点'.repeat(20))) }));
+  const result = clientSnapshot(input);
+  const bundled = result.shipments.filter(s => s.logisticsDetails);
+  assert.ok(bundled.length > 0 && bundled.length < input.shipments.length);
+  assert.ok(bundled.every(s => !s.picked));
+  assert.ok(bundled.reduce((size, s) => size + Buffer.byteLength(JSON.stringify(s.logisticsDetails)), 0) <= 512 * 1024);
+  assert.ok(result.shipments.filter(s => !s.logisticsDetails).every(s => s.detailsAvailable));
+});
+
+test('an omitted timeline remains eligible for fallback instead of being cached as zero nodes', () => {
+  const input = snapshotFixture();
+  Object.assign(input.shipments[0], { platformView: { evidenceKey: 'e-budget' }, logisticsEvents: [], logisticsEventCount: 12, detailsAvailable: true });
+  const row = clientSnapshot(input).shipments[0];
+  assert.equal(row.logisticsDetails, undefined);
+  assert.equal(row.detailsAvailable, true);
+  assert.equal(row.logisticsEventCount, 12);
+});
+
 function detailFixture(t, events) {
   const store = new Store({ key: randomBytes(32), now: () => NOW });
   t.after(() => store.close());
@@ -93,27 +147,22 @@ function detailFixture(t, events) {
   return { store, account, device, shipment };
 }
 
-function pddCabinetSnapshot(t, { legacy = false, station = '合成驿站' } = {}) {
+function pddCabinetSnapshot(t, { legacy = false, station = '合成驿站', history = {}, siblings = [] } = {}) {
   const { store, account, shipment } = detailFixture(t, [event(NOW - 1000, '待取件')]);
   const cabinet = { pickupCode: '3号柜246810', status: 'arrived', station, stationSource: 'locker',
     arrivalAt: NOW - 1000, arrivalAtSource: 'locker_arrival', arrivalAtPrecision: 'second' };
   if (legacy) {
     const raw = store.shipment(shipment.id);
-    store.db.prepare('UPDATE shipments SET data=? WHERE id=?').run(JSON.stringify({ ...raw, ...cabinet }), shipment.id);
+    store.db.prepare('UPDATE shipments SET data=? WHERE id=?').run(JSON.stringify({ ...raw, ...cabinet, logisticsEvents: [], ...history }), shipment.id);
   } else {
     store.importResult(account.id, { orders: [], shipments: [{ platformOrderId: 'order-a',
       platformPackageKey: 'package-a', waybillNo: 'SYNTHETIC-A', logisticsCheckedAt: NOW, ...cabinet }] });
   }
+  if (siblings.length) store.importResult(account.id, { orders: [], shipments: siblings });
   return clientSnapshot({ ...store.snapshot([account.id], undefined, 0, false), serverLogisticsRulesVersion: 0 });
 }
 
-for (const legacy of [false, true]) test(`PDD ${legacy ? 'stored legacy' : 'new'} cabinet-prefixed code reaches the App as a pickup card`, async t => {
-  const compact = pddCabinetSnapshot(t, { legacy });
-  const shipment = compact.shipments[0];
-  assert.equal(shipment.pickupCode, '246810');
-  assert.match(shipment.station, /3号柜/);
-  assert.match(shipment.platformView.station.rawName, /3号柜/);
-
+async function importCabinetSnapshot(compact) {
   await import(new URL(existsSync(new URL('../../core/load-core.mjs', import.meta.url))
     ? '../../core/load-core.mjs' : '../app-source/pickcode/core/load-core.mjs', import.meta.url));
   let state = '';
@@ -123,9 +172,85 @@ for (const legacy of [false, true]) test(`PDD ${legacy ? 'stored legacy' : 'new'
     return result.result;
   };
   dispatch('syncMeta', { bound: true, baseUrl: 'https://fixture.example', deviceId: 'fixture', accounts: compact.accounts });
-  const view = dispatch('syncImport', { snapshot: compact, syncedAt: NOW });
+  return dispatch('syncImport', { snapshot: compact, syncedAt: NOW });
+}
+
+for (const legacy of [false, true]) test(`PDD ${legacy ? 'stored legacy' : 'new'} cabinet-prefixed code reaches the App as a pickup card`, async t => {
+  const compact = pddCabinetSnapshot(t, { legacy });
+  const shipment = compact.shipments[0];
+  assert.equal(shipment.pickupCode, '246810');
+  assert.match(shipment.station, /3号柜/);
+  assert.match(shipment.platformView.station.rawName, /3号柜/);
+  const view = await importCabinetSnapshot(compact);
   assert.equal(view.packages[0].shipments[0].displayPickupCode, '246810');
   assert.ok(view.codes.some(item => item.code === '246810'), 'the App creates a pickup card');
+});
+
+for (const [status, arrivalAt] of [['signed', NOW - 1000], ['signed', 0], ['arrived', 0]]) {
+  test(`PDD picked ${status} with arrival ${!!arrivalAt} keeps its cabinet code in history`, async t => {
+    const compact = pddCabinetSnapshot(t, { legacy: true, station: '合成驿站 3号柜', history: {
+      status, picked: true, pickupCompletion: { version: 1, manualOverride: 'picked', autoPicked: false }, arrivalAt,
+      arrivalAtSource: arrivalAt ? 'locker_arrival' : 'unknown',
+    } });
+    const saved = compact.shipments[0];
+    assert.equal(saved.pickupCode, '246810');
+    assert.equal(saved.platformView.station.subLocation, '3号柜');
+    assert.equal(saved.platformView.arrivalAt, arrivalAt);
+    const view = await importCabinetSnapshot(compact);
+    const history = view.packages[0].shipments[0];
+    assert.equal(history.picked, true);
+    assert.equal(history.pickupCode, '246810');
+    assert.equal(history.stationSubLocation, '3号柜');
+    assert.equal(view.codes.filter(code => !code.picked).length, 0);
+  });
+}
+
+test('PDD history keeps unresolved cabinets, and pending parcels still need dated arrival', t => {
+  const missing = { arrivalAt: 0, arrivalAtSource: 'unknown' };
+  const complete = { picked: true, pickupCompletion: { version: 1, manualOverride: 'picked', autoPicked: false } };
+  for (const options of [
+    { station: '合成驿站 5号柜', history: { ...complete, ...missing, status: 'signed' } },
+    { history: { ...missing, status: 'arrived' } },
+    { history: { ...missing, status: 'signed', picked: true, pickupCompletion: { version: 1, manualOverride: 'pending', autoPicked: false } } },
+    { history: { ...complete, ...missing, status: 'returned' } },
+  ]) {
+    const { shipments: [s] } = pddCabinetSnapshot(t, { ...options, legacy: true });
+    assert.equal(s.pickupCode, '3号柜246810');
+    assert.doesNotMatch(s.platformView.station.subLocation, /3号柜/);
+  }
+});
+
+test('PDD completed mixed code alone supplies a historical code without changing station identity or delivery mode', async t => {
+  const compact = pddCabinetSnapshot(t, { legacy: true, history: {
+    status: 'signed', picked: true, pickupCompletion: { version: 1, autoPicked: true, manualOverride: '', completedAt: NOW },
+  } });
+  const s = compact.shipments[0];
+  assert.equal(s.pickupCode, '246810');
+  assert.equal(s.station, '合成驿站');
+  assert.equal(s.platformView.station.rawName, '合成驿站');
+  assert.equal(s.platformView.station.subLocation, '');
+  assert.equal(s.platformView.deliveryMode, 'station');
+  const view = await importCabinetSnapshot(compact);
+  assert.equal(view.packages[0].shipments[0].pickupCode, '246810');
+  assert.equal(view.codes.filter(code => !code.picked).length, 0);
+});
+
+test('PDD historical code stays on its own waybill alongside an active split parcel', async t => {
+  const compact = pddCabinetSnapshot(t, { legacy: true,
+    history: { picked: true, status: 'signed', pickupCompletion: { version: 1, manualOverride: 'picked', autoPicked: false } },
+    siblings: [{ platformOrderId: 'order-a', platformPackageKey: 'package-b', waybillNo: 'SYNTHETIC-B',
+      status: 'arrived', station: '合成驿站 5号柜', stationSource: 'locker', pickupCode: '5号柜135790',
+      arrivalAt: NOW - 500, arrivalAtSource: 'locker_arrival', arrivalAtPrecision: 'second', logisticsCheckedAt: NOW }] });
+  const view = await importCabinetSnapshot(compact);
+  const ships = view.packages[0].shipments;
+  const historical = ships.find(s => s.waybillNo === 'SYNTHETIC-A');
+  const active = ships.find(s => s.waybillNo === 'SYNTHETIC-B');
+  assert.equal(historical.picked, true);
+  assert.equal(historical.pickupCode, '246810');
+  assert.equal(historical.stationSubLocation, '');
+  assert.equal(active.pickupCode, '135790');
+  assert.equal(active.stationSubLocation, '5号柜');
+  assert.deepEqual(view.codes.filter(c => !c.picked).map(c => c.code), ['135790']);
 });
 
 test('PDD cabinet-prefixed code stays unresolved when the explicit station names another cabinet', t => {
@@ -170,7 +295,7 @@ test('shipment details enforce the 1.8 MB history budget and report truncation',
   assert.ok(detail.logisticsEvents.length < events.length);
 });
 
-test('compact snapshot route asks Store for metadata without loading logistics history', async t => {
+test('compact snapshot route bundles saved logistics history before the card is opened', async t => {
   const service = createService({ encryptionKey: randomBytes(32).toString('hex'),
     adminToken: randomBytes(24).toString('hex'), scheduler: false, fixture: true, now: () => NOW });
   await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
@@ -190,9 +315,10 @@ test('compact snapshot route asks Store for metadata without loading logistics h
     headers: { Authorization: `Bearer ${device.token}` }
   });
   assert.equal(response.status, 200);
-  assert.equal(args[3], false);
+  assert.notEqual(args[3], false);
   const compact = await response.json();
   assert.equal(compact.shipments[0].logisticsEvents.length, 0);
   assert.equal(compact.shipments[0].logisticsEventCount, 1);
   assert.equal(compact.shipments[0].detailsAvailable, true);
+  assert.equal(compact.shipments[0].logisticsDetails.logisticsEvents.length, 1);
 });

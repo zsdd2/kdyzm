@@ -585,10 +585,13 @@ var PickCodeCore = (function () {
       row.revision++;row.fingerprint=fingerprint;row.payload=payload;row.observedAt=Date.now();row.acknowledged=false;delete row.remote;
     });
   }
+  function recognitionUploadPending(state,row) {
+    return !row.acknowledged&&(row.payload.state==='withdrawn'||recognitionRowActive(state,row));
+  }
   function recognitionIssueBatch(state) {
     var items=[];
     if(recognitionEnabled(state))recognitionRows(state).forEach(function(row){
-      if(items.length>=20||row.acknowledged||row.payload.state!=='withdrawn'&&!recognitionRowActive(state,row))return;
+      if(items.length>=20||!recognitionUploadPending(state,row))return;
       // A prepared request can reach the service before its ACK; later withdrawal must retire that revision too.
       row.submitted=true;var value=clone(row.payload);value.id=row.id;value.revision=row.revision;value.observedAt=row.observedAt;items.push(value);
     });
@@ -1372,15 +1375,24 @@ var PickCodeCore = (function () {
     var at=timestamp(event.time);
     return at>0&&at<=Date.now()&&logistics.pickupCycleReset(event.description);
   }
-  function publicShipment(state,s) {
-    var group=groupForShipment(state,s.id),pickup=group&&groupVisible(state,group)?publicCode(state,group):null;
-    var view=s.platformView,detail=view&&s.shipmentDetails,detailValid=detail&&detail.evidenceKey===view.evidenceKey&&detail.bindingKey===detailBinding(state)&&boundShipment(state,s);
-    var events=logisticsEvents(view?(detailValid?detail.logisticsEvents:[]):s.logisticsEvents),latest=events.length?events[0].description:'';
+  function legacyHomeDelivery(s,events,disposition,pickup) {
+    if(disposition&&['returning','returned'].indexOf(disposition.kind)>=0||undatedPickupTransition(events))return false;
+    var latest=events.length?events[0].description:'';
     var currentPickupPoint=/驿站|代收点|自提柜|快递柜|丰巢/.test(latest);
     var atHome=!currentPickupPoint&&/已(?:经)?(?:成功)?(?:送(?:到|至|达)|派送(?:到|至)|放(?:在|到|至)?|投递(?:到|至)).{0,16}(?:门口|门前|家中|家里|住处)/.test(latest);
     var atPickupPoint=currentPickupPoint||(!atHome&&/驿站|代收点|自提柜|快递柜|丰巢/.test(s.station||''));
+    return disposition&&disposition.kind==='doorstep'||s.status==='signed'&&!pickup&&!atPickupPoint&&(!validCode(s.pickupCode)||atHome);
+  }
+  function currentHistory(state,s,key) {
+    var detail=s.shipmentDetails;
+    return detail&&detail.evidenceKey===key&&detail.bindingKey===detailBinding(state)&&Array.isArray(detail.logisticsEvents)&&boundShipment(state,s);
+  }
+  function publicShipment(state,s) {
+    var group=groupForShipment(state,s.id),pickup=group&&groupVisible(state,group)?publicCode(state,group):null;
+    var view=s.platformView,detail=view&&s.shipmentDetails,detailValid=view&&currentHistory(state,s,view.evidenceKey);
+    var events=view?(detailValid?detail.logisticsEvents:[]):logisticsEvents(s.logisticsEvents);
     var disposition=shipmentDisposition(s),returning=disposition&&['returning','returned'].indexOf(disposition.kind)>=0;
-    var homeDelivery=view?view.deliveryMode==='doorstep':!returning&&!undatedPickupTransition(events)&&(disposition&&disposition.kind==='doorstep'||s.status==='signed'&&!pickup&&!atPickupPoint&&(!validCode(s.pickupCode)||atHome));
+    var homeDelivery=view?view.deliveryMode==='doorstep':legacyHomeDelivery(s,events,disposition,pickup);
     var linkReason=matchLinkReason(state,s,null,false),station=view&&!activeCorrection(state,s)?{stationCanonical:view.station.name,stationCanonicalId:view.station.id,stationSubLocation:view.station.subLocation,stationDisplayName:view.station.displayName,pickupCabinet:view.station.subLocation,pickupCabinetConflict:view.station.conflict}:publicStation(state,s.station);
     var archived=shipmentArchived(state,s),autoReceived=!s.picked&&expiredReceived(state,s),received=!!s.picked||autoReceived,order=byId(state.orders,s.orderId),timing=recordedPickup(s);
     // Cached parcels use the same delivery evidence without waiting for another collection.
@@ -1524,8 +1536,74 @@ var PickCodeCore = (function () {
     state.online.lastSuccessAt=timestamp(p.syncedAt)||Date.now();state.online.error='';state.online.errorCode='';
     if(p.dataVersion!==undefined)state.online.dataVersion=text(p.dataVersion,200);
   }
+  // ShipmentViewCache hashes the complete history. Keep it once, outside the entity comparison string.
+  function inlineHistory(input) {
+    var detail=input.logisticsDetails;
+    if(!detail||!input.platformView||detail.evidenceKey!==input.platformView.evidenceKey||
+      !Array.isArray(detail.logisticsEvents)||detail.logisticsEvents.length>100||
+      ['ok','empty','error','unavailable'].indexOf(detail.logisticsState)<0)return null;
+    return detail;
+  }
+  function compactShipmentInput(input,detail) {
+    if(!input.platformView||input.logisticsEvents&&input.logisticsEvents.length)return '';
+    if(!detail||!/^[a-f0-9]{64}$/.test(detail.evidenceKey))return JSON.stringify(input);
+    var compact=Object.create(null);
+    Object.keys(input).forEach(function(key){if(key!=='logisticsDetails')compact[key]=input[key];});
+    compact.logisticsDetails=[detail.evidenceKey,detail.logisticsState,!!detail.logisticsTruncated,detail.logisticsEvents.length];
+    return JSON.stringify(compact);
+  }
+  function applyHistory(state,s,detail,fromSnapshot) {
+    var key=s.platformView.evidenceKey,count=detail.logisticsEvents.length;
+    var current=currentHistory(state,s,key);
+    var reuse=fromSnapshot&&/^[a-f0-9]{64}$/.test(key)&&current&&s.shipmentDetails.inputCount===count;
+    var events=reuse?s.shipmentDetails.logisticsEvents:logisticsEvents(detail.logisticsEvents);
+    var truncated=!!detail.logisticsTruncated||count>100;
+    if(current&&(truncated||!events.length)&&s.shipmentDetails.logisticsEvents.length>events.length)return;
+    s.shipmentDetails={bindingKey:detailBinding(state),evidenceKey:key,logisticsEvents:events,
+      logisticsState:detail.logisticsState,logisticsTruncated:truncated};
+    if(fromSnapshot)s.shipmentDetails.inputCount=count;
+    // A single-detail response can replace the history independently of the last snapshot.
+    else delete s.remoteInput;
+  }
+  function validateShipmentDelta(state,snap) {
+    if(snap.delta===undefined)return;
+    var delta=snap.delta,version=/^[a-f0-9]{64}$/,orders=Object.create(null),shipments=Object.create(null);
+    function reject(){fail('运单增量无效，请重新同步');}
+    if(!delta||delta.version!==1||snap.projectionVersion!==2||snap.metadataOnly!==false||state.online.needsPickupSync||
+      !version.test(delta.base)||delta.base!==state.online.dataVersion||!version.test(snap.dataVersion)||delta.base===snap.dataVersion||
+      delta.orders!==snap.orders.length||delta.shipments!==snap.shipments.length||!delta.orders||
+      !Array.isArray(snap.capabilities)||snap.capabilities.indexOf('shipment_delta_v1')<0)reject();
+    snap.orders.forEach(function(row){
+      if(!row||typeof row.id!=='string'||!row.id||row.id.length>200||orders[row.id])reject();
+      orders[row.id]=row;
+    });
+    snap.shipments.forEach(function(row){
+      if(!row||typeof row.id!=='string'||!row.id||row.id.length>200||shipments[row.id]||
+        !orders[row.orderId]||orders[row.orderId].accountId!==row.accountId)reject();
+      shipments[row.id]=true;
+    });
+  }
+  function saveSnapshotMeta(online,snap,scope,importVersion,syncedAt) {
+    var supported=['syncJobs','conditionalSync','orderRefresh','orderDateOverride','station_aliases_v1','pickup_completion_v1',
+      'pickup_confirmed_at_v1','matching_feedback_v1','station_rule_receipts_v1','recognition_workflow_v1','interaction_diagnostics_v1',
+      'interaction_diagnostics_v2','pickup_cycles_v1','order_retention_v1','normalized_shipments_v1','compact_snapshot_v1','shipment_details_v1',
+      'shipment_delta_v1','hourly_changes_v1'];
+    online.accounts=publicAccounts(snap.accounts);
+    online.families=publicFamilies(snap.families);
+    online.familyIds=scope.familyIds;
+    online.legacyAccountIds=scope.legacyAccountIds;
+    online.hasFamilyScope=scope.hasFamilyScope;
+    online.revision=snap.serverRevision;
+    online.importVersion=importVersion;
+    online.serverVersion=text(snap.serverVersion,40);
+    online.capabilities=(Array.isArray(snap.capabilities)?snap.capabilities:[]).filter(function(c){return supported.indexOf(c)>=0;});
+    online.lastSuccessAt=timestamp(syncedAt)||Date.now();
+    online.error='';
+    online.errorCode='';
+  }
   function importOnline(state,p) {
     var snap=p.snapshot;
+    if(snap&&Array.isArray(snap.orders)&&Array.isArray(snap.shipments))validateShipmentDelta(state,snap);
     if(!snap||snap.schemaVersion!==1||!Array.isArray(snap.orders)||!Array.isArray(snap.shipments)||!Array.isArray(snap.accounts)||typeof snap.serverRevision!=='number'||!isFinite(snap.serverRevision)||snap.serverRevision<0)fail('线上数据格式不兼容');
     var importVersion=Number(p.importVersion)||0,serverChanged=!!(snap.serverVersion&&text(snap.serverVersion,40)!==state.online.serverVersion),rulesChanged=snap.stationRulesVersion!==undefined&&snap.stationRulesVersion!==state.stationRulesVersion||snap.serverLogisticsRulesVersion!==undefined&&snap.serverLogisticsRulesVersion!==state.serverLogisticsRulesVersion;
     if(snap.serverRevision<Math.max(state.online.revision,state.online.metadataRevision||0))return;
@@ -1577,7 +1655,7 @@ var PickCodeCore = (function () {
       o.tradeStatus=text(input.tradeStatus,80);o.orderStatus=text(input.orderStatus,80);o.refundStatus=text(input.refundStatus,80);
     });
     snap.shipments.forEach(function(input){
-      if(typeof input.pickupPicked==='boolean'){input=clone(input);input.picked=input.pickupPicked;}
+      if(typeof input.pickupPicked==='boolean')input.picked=input.pickupPicked;
       var order=byId(state.orders,prefix+input.orderId);if(!order||order.accountId!==input.accountId)fail('线上运单关联无效');
       var id=prefix+text(input.id,200),s=byId(state.shipments,id),updated=timestamp(input.updatedAt)||(s&&s.updatedAt)||0;
       var aliasRecords=(Array.isArray(snap.shipmentAliases)?snap.shipmentAliases:[]).filter(function(a){return a&&a.targetShipmentId===input.id&&a.accountId===input.accountId&&(!a.platform||a.platform===order.platform);});
@@ -1606,9 +1684,11 @@ var PickCodeCore = (function () {
         clearPickupTime(s);s.hidden=false;s.picked=false;s.orderId=order.id;
       }
       if(!identityRemap&&updated<s.updatedAt){importCompletion(state,s,input,Array.isArray(snap.capabilities)&&snap.capabilities.indexOf('pickup_completion_v1')>=0);return;}
-      // Compact entities have no event history; exact input equality also covers completion changes outside updatedAt.
-      var entityInput=input.platformView&&(!input.logisticsEvents||input.logisticsEvents.length===0)?JSON.stringify(input):'';
-      if(entityInput&&s.remoteInput===entityInput&&updated===s.updatedAt&&s.platformView&&input.platformView.evidenceKey===s.platformView.evidenceKey&&!aliasRecords.length&&!state.online.needsPickupSync&&!serverChanged&&!rulesChanged&&JSON.stringify(snap.capabilities||[])===JSON.stringify(state.online.capabilities)&&importVersion<=(state.online.importVersion||0))return;
+      var inlineDetail=inlineHistory(input),entityInput=compactShipmentInput(input,inlineDetail);
+      if(entityInput&&s.remoteInput===entityInput&&updated===s.updatedAt&&s.platformView&&input.platformView.evidenceKey===s.platformView.evidenceKey&&
+        (!input.logisticsDetails||inlineDetail&&currentHistory(state,s,inlineDetail.evidenceKey))&&!aliasRecords.length&&
+        !state.online.needsPickupSync&&!serverChanged&&!rulesChanged&&JSON.stringify(snap.capabilities||[])===JSON.stringify(state.online.capabilities)&&
+        importVersion<=(state.online.importVersion||0))return;
       var platformView=input.platformView!==undefined?normalizedPlatformView(input.platformView):s.platformView;
       s.remoteAliases=unique((s.remoteAliases||[]).concat(aliases,input.id));
       s.remoteCanonicalId=text(input.id,200);
@@ -1624,7 +1704,8 @@ var PickCodeCore = (function () {
       var previousCompletion=clone(s.pickupCompletion||{picked:!!s.picked,manualPicked:s.manualPicked}),cycleBefore=ensurePickupCycle(state,s).id;
       var completionImported=importCompletion(state,s,input,Array.isArray(snap.capabilities)&&snap.capabilities.indexOf('pickup_completion_v1')>=0);
       var checkedAt=timestamp(input.logisticsCheckedAt);
-      var newerEvent=logisticsEvents(input.logisticsEvents).some(function(event){return event.time>Math.max(s.logisticsUpdatedAt||0,s.logisticsCheckedAt||0);});
+      var legacyEvents=platformView?[]:logisticsEvents(input.logisticsEvents);
+      var newerEvent=legacyEvents.some(function(event){return event.time>Math.max(s.logisticsUpdatedAt||0,s.logisticsCheckedAt||0);});
       if(!platformView&&s.logisticsCheckedAt&&(checkedAt&&checkedAt<s.logisticsCheckedAt||!checkedAt&&!newerEvent)){
         if(!completionImported&&s.manualPicked===undefined&&typeof input.picked==='boolean')s.picked=input.picked;
         if(s.manualHidden===undefined&&typeof input.hidden==='boolean')s.hidden=input.hidden;
@@ -1634,7 +1715,9 @@ var PickCodeCore = (function () {
       var preserveCompletedPickup=completionImported&&(wasAutoPicked||s.pickupCompletion.autoPicked||s.completionPickupRetained);
       var preservePickup=!!(s.arrivalAt||s.smsArrivalAt||groupForShipment(state,s.id));
       if(!platformView&&(s.arrivalAt||s.smsArrivalAt)){
-        var cycle=ensurePickupCycle(state,s),resets=logisticsEvents(input.logisticsEvents).filter(function(event){return timestamp(event.time)>Math.max(s.arrivalAt||s.smsArrivalAt||0,cycle.startedAt||0)&&actualPickupCycleReset(event);});
+        var cycle=ensurePickupCycle(state,s),resets=legacyEvents.filter(function(event){
+          return timestamp(event.time)>Math.max(s.arrivalAt||s.smsArrivalAt||0,cycle.startedAt||0)&&actualPickupCycleReset(event);
+        });
         if(resets.length){preserveCompletedPickup=false;preservePickup=false;s.completionPickupRetained=false;clearPickupCycle(state,s,resets[0],previousCompletion);s.arrivalAt=0;s.pickupCode='';s.station='';}
       }
       if(remoteCycle){var localCycle=ensurePickupCycle(state,s);if(!identityRemap&&localCycle.remoteId&&localCycle.remoteId!==remoteCycle.id&&remoteCycle.startedAt>localCycle.startedAt){clearPickupCycle(state,s,{time:remoteCycle.startedAt,description:'后台确认取件周期变更'},previousCompletion);preservePickup=false;s.arrivalAt=0;s.pickupCode='';s.station='';}s.pickupCycle.remoteId=remoteCycle.id;}
@@ -1648,22 +1731,29 @@ var PickCodeCore = (function () {
       if(input.arrivalAtPrecision!==undefined&&(!preservePickup||timestamp(input.arrivalAt)))s.arrivalAtPrecision=['second','minute','unknown'].indexOf(input.arrivalAtPrecision)>=0?input.arrivalAtPrecision:'unknown';
       if(input.stationSource!==undefined&&(!preservePickup||text(input.station,200))){s.station=text(input.station,200);s.stationSource=['platform_event','locker','unknown'].indexOf(input.stationSource)>=0?input.stationSource:'unknown';}
       var code=normalize(text(input.pickupCode,40));
-      var unresolvedStationCode=s.status==='arrived'&&s.stationSource==='platform_event'&&s.station&&undatedPickupTransition(logisticsEvents(input.logisticsEvents))==='arrival';
-      if((s.arrivalAt>0||unresolvedStationCode||s.status==='arrived'&&undatedPickupTransition(logisticsEvents(input.logisticsEvents))!=='reset')&&validCode(code)&&code!==s.pickupCode){s.pickupCode=code;s.codeUpdatedAt=updated;}
-      else if(input.arrivalAtSource!==undefined&&input.pickupCode===''&&!preservePickup)s.pickupCode='';
-      else s.pickupCode=s.pickupCode||'';
+      if(!platformView){
+        var eligible=s.arrivalAt>0||s.status==='arrived'&&undatedPickupTransition(legacyEvents)!=='reset';
+        if(eligible&&validCode(code)&&code!==s.pickupCode){s.pickupCode=code;s.codeUpdatedAt=updated;}
+        else if(input.arrivalAtSource!==undefined&&input.pickupCode===''&&!preservePickup)s.pickupCode='';
+        else s.pickupCode=s.pickupCode||'';
+      }
       if(platformView){
         s.platformView=platformView;s.status=platformView.status;
         if(input.platformView&&input.platformView.station.rawName===undefined&&input.station!==undefined)platformView.station.rawName=text(input.station,300);
         s.station=platformView.station.rawName;
         ['arrivalAt','shippedAt'].forEach(function(key){if(input[key]!==undefined)s[key]=timestamp(input[key]);});
         ['arrivalAtSource','arrivalAtPrecision','shippedAtSource','shippedAtPrecision','stationSource'].forEach(function(key){if(input[key]!==undefined)s[key]=text(input[key],60);});
-        if(input.pickupCode!==undefined)s.pickupCode=validCode(code)?code:'';
+        if(input.pickupCode!==undefined){
+          if(validCode(code)&&code!==s.pickupCode)s.codeUpdatedAt=updated;
+          s.pickupCode=validCode(code)?code:'';
+        }
+        s.pickupCode=s.pickupCode||'';
         s.logisticsEvents=[];
+        if(inlineDetail&&inlineDetail.evidenceKey===platformView.evidenceKey)applyHistory(state,s,inlineDetail,true);
       }
       s.updatedAt=updated;
       if(platformView||!checkedAt||checkedAt>=(s.logisticsCheckedAt||0)){
-        if(!platformView){var suppliedEvents=logisticsEvents(input.logisticsEvents),oldEvents=s.logisticsEvents||[];s.logisticsEvents=logisticsEvents(suppliedEvents.concat(oldEvents));}
+        if(!platformView)s.logisticsEvents=logisticsEvents(legacyEvents.concat(s.logisticsEvents||[]));
         if(['ok','empty','error','unavailable'].indexOf(input.logisticsState)>=0)s.logisticsState=input.logisticsState;
         s.logisticsError=detailNotice('logistics',s.logisticsState,input.logisticsError);
         s.logisticsCheckedAt=Math.max(s.logisticsCheckedAt||0,checkedAt);
@@ -1685,7 +1775,7 @@ var PickCodeCore = (function () {
       if(s&&(!sharedAliasTargets[id]||s.remoteCanonicalId!==sharedAliasTargets[id]))s.deleted=true;
     });
     (snap.hiddenIds||[]).forEach(function(id){var o=byId(state.orders,prefix+id),s=byId(state.shipments,prefix+id);if(o&&o.manualHidden===undefined)o.hidden=true;if(s&&s.manualHidden===undefined)s.hidden=true;});
-    state.online.accounts=publicAccounts(snap.accounts);state.online.families=publicFamilies(snap.families);state.online.familyIds=scope.familyIds;state.online.legacyAccountIds=scope.legacyAccountIds;state.online.hasFamilyScope=scope.hasFamilyScope;state.online.revision=snap.serverRevision;state.online.importVersion=importVersion;state.online.serverVersion=text(snap.serverVersion,40);state.online.capabilities=(Array.isArray(snap.capabilities)?snap.capabilities:[]).filter(function(c){return ['syncJobs','conditionalSync','orderRefresh','orderDateOverride','station_aliases_v1','pickup_completion_v1','pickup_confirmed_at_v1','matching_feedback_v1','station_rule_receipts_v1','recognition_workflow_v1','interaction_diagnostics_v1','interaction_diagnostics_v2','pickup_cycles_v1','order_retention_v1','normalized_shipments_v1','compact_snapshot_v1','shipment_details_v1'].indexOf(c)>=0;});state.online.lastSuccessAt=timestamp(p.syncedAt)||Date.now();state.online.error='';state.online.errorCode='';
+    saveSnapshotMeta(state.online,snap,scope,importVersion,p.syncedAt);
     if(capability(state,'pickup_completion_v1')&&snap.pickupCompletion&&snap.pickupCompletion.version===1){
       state.online.pickupCompletion={version:1,enabled:snap.pickupCompletion.enabled===true,aiEnabled:snap.pickupCompletion.aiEnabled===true,aiState:text(snap.pickupCompletion.aiState,80),message:text(snap.pickupCompletion.message,300)};
     } else delete state.online.pickupCompletion;
@@ -1720,7 +1810,21 @@ var PickCodeCore = (function () {
     });
     var codes=state.items.filter(function(i){return groupVisible(state,i);}).map(function(i){return publicCode(state,i);}).sort(function(a,b){return b.date-a.date;});
     var operations=currentOperations(state),online=clone(state.online);online.pendingCount=operations.length;online.serverRevision=state.online.revision;online.recognitionIssues=recognitionIssueSummary(state);delete online.serviceKey;delete online.revision;delete online.hasFamilyScope;
-    return { codes: codes, packages:publicPackages(state,codes), families:clone(online.families),familyIds:clone(online.familyIds),packagesMigrated:!!state.packagesMigrated, online:online,operations:operations,stationRulesVersion:state.stationRulesVersion,stationRules:clone(state.stationRules),stationChoices:stationChoices(state),matchingFeedback:matchingFeedbackSummary(state),stationEnhancement:{enabled:state.settings.stationEnhancement,pendingCount:state.stationEnhancement.pending.filter(function(candidate){return candidateActive(state,candidate);}).length,lastUploadAt:state.stationEnhancement.lastUploadAt||0,lastError:state.stationEnhancement.lastError||''},reminders: reminders.sort(function (a,b) { return b.date-a.date; }), ignored: ignoredList.sort(function (a,b) { return b.date-a.date; }), rules: state.rules, logisticsRules:clone(state.logisticsRules), settings: state.settings, lastScanAt: state.lastScanAt, summary: state.summary, migrated: state.migrated };
+    online.ruleReceiptBatch=stationRuleReceiptBatch(state);
+    online.recognitionPending=recognitionEnabled(state)&&recognitionRows(state).some(function(row){return recognitionUploadPending(state,row);});
+    return {
+      codes: codes, packages:publicPackages(state,codes), families:clone(online.families), familyIds:clone(online.familyIds),
+      packagesMigrated:!!state.packagesMigrated, online:online, operations:operations, stationRulesVersion:state.stationRulesVersion,
+      stationRules:clone(state.stationRules), stationChoices:stationChoices(state), matchingFeedback:matchingFeedbackSummary(state),
+      stationEnhancement:{
+        enabled:state.settings.stationEnhancement,
+        pendingCount:state.stationEnhancement.pending.filter(function(candidate){return candidateActive(state,candidate);}).length,
+        lastUploadAt:state.stationEnhancement.lastUploadAt||0, lastError:state.stationEnhancement.lastError||''
+      },
+      reminders: reminders.sort(function (a,b) { return b.date-a.date; }), ignored: ignoredList.sort(function (a,b) { return b.date-a.date; }),
+      rules: state.rules, logisticsRules:clone(state.logisticsRules), settings: state.settings, lastScanAt: state.lastScanAt,
+      summary: state.summary, migrated: state.migrated
+    };
     } finally { snapshotIndex=previousIndex; }
   }
   function newId(state, prefix) { state.sequence++; return prefix + state.sequence; }
@@ -1777,6 +1881,16 @@ var PickCodeCore = (function () {
     }
     queueManualMatch(state,source);
   }
+  function stationRuleReceiptBatch(state) {
+    var receipt=state.online.ruleReceipt;
+    var changed=!receipt||receipt.stationRulesVersion!==state.stationRulesVersion
+      ||receipt.serverLogisticsRulesVersion!==state.serverLogisticsRulesVersion;
+    return {
+      pending:!!(state.online.bound&&capability(state,'station_rule_receipts_v1')&&changed),
+      stationRulesVersion:state.stationRulesVersion,
+      serverLogisticsRulesVersion:state.serverLogisticsRulesVersion
+    };
+  }
   function metadataProjection(state,request,committed) {
     if(!committed||!committed.snapshot)return null;
     // Retention changes at China midnight; an older projection must be rebuilt.
@@ -1807,6 +1921,8 @@ var PickCodeCore = (function () {
     var result=committed.snapshot,online=clone(next.online);
     online.pendingCount=result.online.pendingCount;online.serverRevision=next.online.revision;online.recognitionIssues=result.online.recognitionIssues;
     delete online.serviceKey;delete online.revision;delete online.hasFamilyScope;
+    online.ruleReceiptBatch=stationRuleReceiptBatch(next);
+    online.recognitionPending=result.online.recognitionPending;
     result.online=online;state.online=next.online;
     return result;
   }
@@ -1842,7 +1958,7 @@ var PickCodeCore = (function () {
       var target=detailTarget(state,p.id);
       if(p.bindingKey!==target.bindingKey||p.shipmentId!==target.remoteId||p.orderId!==target.orderId||p.evidenceKey!==target.evidenceKey)fail('物流详情已过期，请重新加载');
       if(!Array.isArray(p.logisticsEvents)||['ok','empty','error','unavailable'].indexOf(p.logisticsState)<0)fail('物流详情格式无效');
-      byId(state.shipments,p.id).shipmentDetails={bindingKey:target.bindingKey,evidenceKey:target.evidenceKey,logisticsEvents:logisticsEvents(p.logisticsEvents),logisticsState:p.logisticsState,logisticsTruncated:!!p.logisticsTruncated||p.logisticsEvents.length>100};
+      applyHistory(state,byId(state.shipments,p.id),p,false);
     } else if(action==='syncImport') {restoreStationProjection(state);importOnline(state,p);
     } else if(action==='refreshStations') {state.shipments.forEach(function(s){if(!s.picked&&!s.hidden&&!s.deleted&&!shipmentArchived(state,s)&&(!trustedArrival(s)||!recognizeStation(state,s.station).id&&!activeCorrection(state,s)))delete s.localStationRulesVersion;});
     } else if(action==='setStation'||action==='resetStation') {changeStation(state,p,action==='resetStation');
@@ -1852,7 +1968,8 @@ var PickCodeCore = (function () {
     } else if(action==='recognitionIssueAck') {importRecognitionIssues(state,p,true);
     } else if(action==='recognitionIssueFailed') {state.recognitionIssues.lastError='识别问题上传未完成，将在下次同步重试';
     } else if(action==='matchingFeedbackAttempt') {feedbackRows(state).forEach(function(row){if((p.items||[]).some(function(sent){return sent.id===row.id&&sent.revision===row.revision;})){row.attempts=(row.attempts||0)+1;row.lastAttemptAt=Date.now();}});
-    } else if(action==='stationRuleReceiptBatch') {var receipt=state.online.ruleReceipt;return JSON.stringify({state:state,result:{pending:!!(state.online.bound&&capability(state,'station_rule_receipts_v1')&&(!receipt||receipt.stationRulesVersion!==state.stationRulesVersion||receipt.serverLogisticsRulesVersion!==state.serverLogisticsRulesVersion)),stationRulesVersion:state.stationRulesVersion,serverLogisticsRulesVersion:state.serverLogisticsRulesVersion}});
+    } else if(action==='stationRuleReceiptBatch') {
+      return JSON.stringify({state:state,result:stationRuleReceiptBatch(state)});
     } else if(action==='stationRuleReceiptAck') {if(capability(state,'station_rule_receipts_v1')&&p.stationRulesVersion===state.stationRulesVersion&&p.serverLogisticsRulesVersion===state.serverLogisticsRulesVersion)state.online.ruleReceipt={stationRulesVersion:p.stationRulesVersion,serverLogisticsRulesVersion:p.serverLogisticsRulesVersion,acknowledgedAt:Date.now()};
     } else if(action==='matchingFeedbackFailed') {state.matchingFeedback.lastError='人工学习样本上传未完成，将在下次同步重试';
     } else if(action==='syncAck') {

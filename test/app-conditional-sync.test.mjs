@@ -107,7 +107,7 @@ test('旧投影升级时相同后台revision也重新导入新能力和采集时
     assert.equal(calls.filter(call => call.path === '/v1/snapshot')[1].headers['If-None-Match'], undefined);
     assert.ok(upgraded.online.capabilities.includes('conditionalSync'));
     assert.equal(upgraded.online.accounts[0].lastFullSuccessAt, NOW);
-    assert.equal(upgraded.online.importVersion, 328);
+    assert.equal(upgraded.online.importVersion, 329);
     state.unchanged = true;
     await api.syncOnline(false);
     assert.ok(calls.filter(call => call.path === '/v1/snapshot')[2].headers['If-None-Match']);

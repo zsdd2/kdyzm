@@ -14,7 +14,7 @@ import { jdShipmentStatus, retainMilestoneEvents, shippingEvidence, shippingEven
 import { normalizeProductImageUrl } from './product-image.mjs';
 import { prepareUpgradeBackup } from './upgrade-backup.mjs';
 import { ShipmentViewCache, shipmentArrivalEvidence } from './shipment-view.mjs';
-import { normalizeCabinetPickupCode } from './taobao-pickup-code.mjs';
+import { normalizeCabinetPickupCode, projectPddCabinetPickupCode } from './taobao-pickup-code.mjs';
 
 export const stableId = (...values) => hash(JSON.stringify(values)).slice(0, 32);
 const parse = row => row && JSON.parse(row.data);
@@ -213,6 +213,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS pairing (code_hash TEXT PRIMARY KEY, account_ids TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER);
       CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS shipments (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS shipments_order_idx ON shipments(account_id,json_extract(data,'$.orderId'));
       CREATE TABLE IF NOT EXISTS order_natural_keys (account_id TEXT NOT NULL REFERENCES accounts(id), platform TEXT NOT NULL, platform_order_id TEXT NOT NULL, order_id TEXT NOT NULL REFERENCES orders(id), PRIMARY KEY(account_id,platform,platform_order_id));
       CREATE TABLE IF NOT EXISTS shipment_identifiers (id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL REFERENCES accounts(id), platform TEXT NOT NULL, shipment_id TEXT NOT NULL REFERENCES shipments(id), order_id TEXT NOT NULL REFERENCES orders(id), platform_package_key TEXT NOT NULL DEFAULT '', carrier_raw TEXT NOT NULL DEFAULT '', carrier_key TEXT NOT NULL DEFAULT '', waybill_raw TEXT NOT NULL DEFAULT '', waybill_key TEXT NOT NULL DEFAULT '', source TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS shipment_identifiers_platform_package_idx ON shipment_identifiers(account_id,platform,platform_package_key);
@@ -389,12 +390,12 @@ export class Store {
       return true;
     }
   }
-  shipmentAlias(id, max = 20) {
+  shipmentAlias(id, max = 20, index) {
     let current = String(id || ''), seen = new Set(), alias = null;
     for (let i = 0; i < max; i++) {
       if (seen.has(current)) fail(500, 'ALIAS_CYCLE', '包裹历史别名存在循环');
       seen.add(current);
-      const row = this.db.prepare('SELECT * FROM shipment_aliases WHERE old_shipment_id=?').get(current);
+      const row = index ? index.get(current) : this.db.prepare('SELECT * FROM shipment_aliases WHERE old_shipment_id=?').get(current);
       if (!row) return { id: current, alias };
       alias ||= row;
       current = row.target_shipment_id;
@@ -771,8 +772,10 @@ export class Store {
           firstSeenAt: old?.firstSeenAt || this.now(), tradeStatus: input.tradeStatus || old?.tradeStatus || '',
           orderStatus: input.orderStatus || old?.orderStatus || '',
           refundStatus: input.refundStatus || old?.refundStatus || '' };
-        this.db.prepare('INSERT INTO orders VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(id, accountId, JSON.stringify(order));
-        this.db.prepare('INSERT OR REPLACE INTO order_natural_keys(account_id,platform,platform_order_id,order_id) VALUES(?,?,?,?)')
+        this.db.prepare('INSERT INTO orders VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE orders.data<>excluded.data')
+          .run(id, accountId, JSON.stringify(order));
+        this.db.prepare(`INSERT INTO order_natural_keys(account_id,platform,platform_order_id,order_id) VALUES(?,?,?,?)
+          ON CONFLICT DO UPDATE SET order_id=excluded.order_id WHERE order_id<>excluded.order_id`)
           .run(accountId, account.platform, platformOrderId, id);
       }
       for (const input of result.shipments) {
@@ -889,16 +892,7 @@ export class Store {
         this.saveShipmentIdentifier(shipment, account.platform, input, this.now());
         changedShipmentIds.push(id);
       }
-      for (const failure of result.logisticsFailures || []) {
-        if (!['error', 'unavailable', 'empty'].includes(failure.state)) continue;
-        const orderId = stableId(accountId, account.platform, 'order', String(failure.platformOrderId));
-        const rows = this.db.prepare('SELECT data FROM shipments WHERE account_id=?').all(accountId).map(parse);
-        for (const old of rows.filter(s => s.orderId === orderId && (!failure.waybillNo || s.waybillNo === failure.waybillNo))) {
-          if (failure.logisticsCheckedAt && failure.logisticsCheckedAt < (old.logisticsCheckedAt || 0)) continue;
-          const updated = { ...old, ...logisticsData({ logisticsState: failure.state, logisticsError: failure.logisticsError, logisticsCheckedAt: failure.logisticsCheckedAt || this.now(), logisticsDetailCheckedAt: failure.logisticsDetailCheckedAt }, old, false, rules, this.now()), updatedAt: this.now() };
-          this.db.prepare('UPDATE shipments SET data=? WHERE id=?').run(JSON.stringify(updated), old.id);
-        }
-      }
+      for (const failure of result.logisticsFailures || []) this.recordLogisticsFailure(accountId, account.platform, failure, rules);
       if (account.platform === 'pdd' && changedShipmentIds.length) {
         changedShipmentIds.push(...this.reconcilePddSharedWaybills(accountId, new Set(changedShipmentIds)));
       }
@@ -908,6 +902,19 @@ export class Store {
         warnings: [...new Set([...(partial ? account.warnings || [] : []), ...(result.warnings || []), ...identityWarnings])] });
     });
     return { evidenceChanged: changedShipmentIds.length > 0, changedShipmentIds };
+  }
+  recordLogisticsFailure(accountId, platform, failure, rules) {
+    if (!['error', 'unavailable', 'empty'].includes(failure.state)) return;
+    const orderId = stableId(accountId, platform, 'order', String(failure.platformOrderId));
+    const rows = this.db.prepare("SELECT data FROM shipments WHERE account_id=? AND json_extract(data,'$.orderId')=?").all(accountId, orderId);
+    for (const old of rows.map(parse)) {
+      if (failure.waybillNo && old.waybillNo !== failure.waybillNo) continue;
+      if (failure.logisticsCheckedAt && failure.logisticsCheckedAt < (old.logisticsCheckedAt || 0)) continue;
+      const update = logisticsData({ logisticsState: failure.state, logisticsError: failure.logisticsError,
+        logisticsCheckedAt: failure.logisticsCheckedAt || this.now(),
+        logisticsDetailCheckedAt: failure.logisticsDetailCheckedAt }, old, false, rules, this.now());
+      this.db.prepare('UPDATE shipments SET data=? WHERE id=?').run(JSON.stringify({ ...old, ...update, updatedAt: this.now() }), old.id);
+    }
   }
   applyOrderRetention() {
     return this.transaction(() => {
@@ -979,22 +986,14 @@ export class Store {
       const receipt = retainedSignedShipment(s, archived, this.now());
       const platformView = this.shipmentView(s, orderById.get(s.orderId));
       let pickupCode = s.arrivalAt && !pickup.arrivalAt ? '' : s.pickupCode;
-      const station = platformView.station;
-      if (platform === 'pdd' && platformView.status === 'arrived' && platformView.arrivalAt && !station.conflict && pickupCode) {
-        // Format the client fields after verifying arrival against the original station and track.
-        const formatted = normalizeCabinetPickupCode({ pickupCode, station: station.rawName });
-        if (formatted.pickupCode !== pickupCode) {
-          const location = normalizeCabinetPickupCode({ pickupCode, station: station.subLocation });
-          if (location.pickupCode === formatted.pickupCode) {
-            pickupCode = formatted.pickupCode;
-            station.rawName = formatted.station;
-            station.subLocation = location.station;
-            if (!station.id) station.displayName = formatted.station;
-            platformView.deliveryMode = 'locker';
-          }
-        }
+      const completion = pickupCompletionState(s);
+      const pickedHistory = effectivePicked(completion);
+      if (platform === 'pdd' && (!pickedHistory || (s.waybillNo && !unverifiedWaybills.has(s.id)))) {
+        pickupCode = projectPddCabinetPickupCode(pickupCode, platformView, pickedHistory);
       }
-      return { ...publicShipment, ...(unverifiedWaybills.has(s.id) ? { waybillVerification: 'unverified' } : {}), ...(archived ? { archived: true } : {}), ...(receipt || {}), ...(compactCycle ? { pickupCycle: compactCycle } : {}), ...(pickupCycleHistory?.length ? { pickupCycleHistory } : {}), ...pickup, pickupCompletion: pickupCompletionState(s), pickupCode,
+      return { ...publicShipment, ...(unverifiedWaybills.has(s.id) ? { waybillVerification: 'unverified' } : {}), ...(archived ? { archived: true } : {}),
+        ...(receipt || {}), ...(compactCycle ? { pickupCycle: compactCycle } : {}), ...(pickupCycleHistory?.length ? { pickupCycleHistory } : {}),
+        ...pickup, pickupCompletion: completion, pickupCode,
         ...(jd || shipping.shippedAt ? shipping : {}), ...manual,
         familyId: s.familyId || '', familyName: s.familyName || '', platformView,
         status: platformView.status, station: platformView.station.rawName, stationSource: platformView.stationSource,
@@ -1002,8 +1001,8 @@ export class Store {
     });
     const visibleShipmentIds = new Set(shipments.map(shipment => shipment.id));
     const shipmentIdentifiers = this.db.prepare('SELECT account_id,platform,shipment_id,order_id,platform_package_key,carrier_raw,carrier_key,waybill_raw,waybill_key,source,created_at,updated_at FROM shipment_identifiers ORDER BY id').all()
-      .map(row => ({ row, canonicalId: this.shipmentAlias(row.shipment_id).id }))
-      .filter(({ row, canonicalId }) => visibleShipmentIds.has(canonicalId) && this.canRead(device, this.shipment(canonicalId)))
+      .map(row => ({ row, canonicalId: this.shipmentAlias(row.shipment_id, 20, aliases).id }))
+      .filter(({ canonicalId }) => visibleShipmentIds.has(canonicalId))
       .map(({ row, canonicalId }) => ({ accountId: row.account_id, platform: row.platform, shipmentId: canonicalId, ...(canonicalId === row.shipment_id ? {} : { originalShipmentId: row.shipment_id }), orderId: row.order_id,
         platformPackageKey: row.platform_package_key, carrier: row.carrier_raw, carrierKey: row.carrier_key, waybillNo: row.waybill_raw, waybillKey: row.waybill_key, source: row.source,
         createdAt: row.created_at, updatedAt: row.updated_at }));

@@ -1,9 +1,11 @@
 param(
-    [string]$JavaRoot = 'F:/Java/OpenJDK17U-jdk_x64_windows_hotspot_17.0.19_10/jdk-17.0.19+10',
-    [string]$SdkRoot = 'F:/Android/Sdk',
+    [string]$JavaRoot = $env:JAVA_HOME,
+    [string]$SdkRoot = $env:ANDROID_HOME,
     [string[]]$Tasks = @(':app:assembleDebug', ':app:testDebugUnitTest', ':app:lintDebug')
 )
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($JavaRoot)) { $JavaRoot = 'F:/Java/OpenJDK17U-jdk_x64_windows_hotspot_17.0.19_10/jdk-17.0.19+10' }
+if ([string]::IsNullOrWhiteSpace($SdkRoot)) { $SdkRoot = 'F:/Android/Sdk' }
 if ([IO.Path]::DirectorySeparatorChar -eq '/') {
     Push-Location $PSScriptRoot
     try {

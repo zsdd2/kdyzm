@@ -1,9 +1,14 @@
+import { DETAIL_INTERVAL } from './collector-dispatch.mjs';
+
 // Durable checkpoints contain parcel data only; platform credentials stay in the account vault.
 export function createLogisticsQueue({ store, now }) {
   store.db.exec(`CREATE TABLE IF NOT EXISTS sync_logistics_tasks (
     job_id TEXT NOT NULL, task_key TEXT NOT NULL, state TEXT NOT NULL, input TEXT NOT NULL,
-    result TEXT, attempts INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0,
+    result TEXT, attempts INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(job_id,task_key));`);
+  if (!store.db.prepare('PRAGMA table_info(sync_logistics_tasks)').all().some(column => column.name === 'checked_at')) {
+    store.db.exec('ALTER TABLE sync_logistics_tasks ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0');
+  }
   const progress = id => {
     return store.db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(state='completed'),0) AS completed,
       COALESCE(SUM(state='running'),0) AS active, COALESCE(SUM(attempts),0) AS attempts,
@@ -12,15 +17,23 @@ export function createLogisticsQueue({ store, now }) {
   return {
     progress,
     clear(id) { store.db.prepare('DELETE FROM sync_logistics_tasks WHERE job_id=?').run(id); },
+    clearCompleted(id) { store.db.prepare("DELETE FROM sync_logistics_tasks WHERE job_id=? AND state='completed'").run(id); },
     async run(record, items, worker, { stage, concurrency = 2, key, onResult = () => {} }, { valid, changed, relevant = () => true }) {
       const jobId = record.job.id;
       if (record.job.continuation) {
-        const supplied = new Set(items.map(key)), prefix = `${stage}:`;
+        const supplied = new Map(items.map(item => [key(item), item])), prefix = `${stage}:`, time = now();
         for (const previous of store.db.prepare('SELECT * FROM sync_logistics_tasks WHERE job_id=? AND substr(task_key,1,?)=?').all(jobId, prefix.length, prefix)) {
-          const item = JSON.parse(previous.input);
-          if (!supplied.has(key(item))) {
-            if (relevant(item)) { items.push(item); supplied.add(key(item)); }
-            else store.db.prepare("UPDATE sync_logistics_tasks SET state='skipped' WHERE job_id=? AND task_key=?").run(jobId, previous.task_key);
+          const item = JSON.parse(previous.input), current = supplied.get(key(item));
+          if (current === undefined) {
+            if (!relevant(item)) {
+              store.db.prepare("UPDATE sync_logistics_tasks SET state='skipped' WHERE job_id=? AND task_key=?").run(jobId, previous.task_key);
+              continue;
+            }
+            items.push(item);
+          }
+          const expired = !previous.checked_at || previous.checked_at > time || time - previous.checked_at >= DETAIL_INTERVAL;
+          if (previous.state === 'completed' && (expired || current?.listSignal && current.listSignal !== item.listSignal)) {
+            store.db.prepare("UPDATE sync_logistics_tasks SET state='queued',result=NULL WHERE job_id=? AND task_key=?").run(jobId, previous.task_key);
           }
         }
       }
@@ -42,9 +55,10 @@ export function createLogisticsQueue({ store, now }) {
             const previous = store.db.prepare('SELECT * FROM sync_logistics_tasks WHERE job_id=? AND task_key=?').get(jobId, taskKey);
             if (previous.state === 'completed') results[index] = JSON.parse(previous.result);
             else {
-              const started = performance.now();
+              const started = performance.now(), checkedAt = now();
               store.transaction(() => {
-                store.db.prepare("UPDATE sync_logistics_tasks SET state='running',attempts=attempts+1 WHERE job_id=? AND task_key=?").run(jobId, taskKey);
+                store.db.prepare("UPDATE sync_logistics_tasks SET state='running',attempts=attempts+1,input=?,checked_at=? WHERE job_id=? AND task_key=?")
+                  .run(JSON.stringify(items[index]), checkedAt, jobId, taskKey);
                 changed(progress(jobId));
               });
               try {

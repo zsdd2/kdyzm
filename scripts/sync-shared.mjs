@@ -18,8 +18,11 @@ const INFRASTRUCTURE_FILES = [
 function fail(message) { throw new Error(`shared sync: ${message}`); }
 function hash(data) { return createHash('sha256').update(data).digest('hex'); }
 function posixPath(value) { return value.split(sep).join('/'); }
-const TEXT_SUFFIX = /\.(?:css|gradle|html|js|json|md|mjs|properties|ps1|ts|txt|vue|xml|ya?ml)$/i;
-function contentKind(path) { return TEXT_SUFFIX.test(path) ? 'text' : 'binary'; }
+const TEXT_SUFFIX = /\.(?:bat|css|gradle|html|java|js|json|md|mjs|properties|ps1|scss|svg|ts|txt|uts|uvue|vue|wxs|xml|ya?ml)$/i;
+const TEXT_BASENAMES = new Set(['gradlew', 'LICENSE']);
+function contentKind(path) {
+  return TEXT_SUFFIX.test(path) || TEXT_BASENAMES.has(path.split('/').at(-1)) ? 'text' : 'binary';
+}
 function contentHash(path, data, kind = contentKind(path)) {
   if (kind === 'binary') return hash(data);
   return hash(Buffer.from(data.toString('utf8').replace(/\r\n?/g, '\n'), 'utf8'));

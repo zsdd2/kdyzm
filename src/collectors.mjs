@@ -7,6 +7,8 @@ import { discoverPddSplit, fetchPddSplitTrack, fetchPddSplitCabinet, pddOrderMat
 import { normalizeTaobaoPickupCode } from './taobao-pickup-code.mjs';
 import { activeKnownOrders, activeKnownParcels, isActiveKnownOrder, anchorTaobaoEventTimes, corroborateTaobaoEventTimes, doorstepEvidence, eventStatus, homeDeliveryCompleted, logisticsEventTimeIssue, logisticsTimestamp, logisticsTimePrecision, normalizeLogisticsEvents, orderTimePrecision, pddShippingEvents, pickupCycleReset, pickupEvidence, taobaoDetailDateEvidence, taobaoStageEvents, taobaoTimeAnchorCandidate, taobaoTransitEvents } from './collector-enrichment.mjs';
 import { jdShipmentStatus } from './shipment-lifecycle.mjs';
+import { detailCandidates, pddShippingAlert } from './collector-dispatch.mjs';
+import { quietUntil } from './collection-schedule.mjs';
 
 const APPKEY = '12574478';
 const UA = 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/105.0.0.0 Mobile Safari/537.36';
@@ -85,7 +87,7 @@ async function parallelLogistics(items, collect, { concurrency = 2, onResult } =
   return results;
 }
 function mustStopLogistics(error, durable) {
-  return ['ACCOUNT_EXPIRED', 'UPSTREAM_BLOCKED', 'UPSTREAM_RATE_LIMITED'].includes(error.code)
+  return ['ACCOUNT_EXPIRED', 'UPSTREAM_BLOCKED', 'UPSTREAM_RATE_LIMITED', 'COLLECTION_QUIET'].includes(error.code)
     || durable && (error.code === 'UPSTREAM_ERROR' || ['TimeoutError', 'AbortError', 'TypeError'].includes(error.name));
 }
 function json(text) {
@@ -262,7 +264,8 @@ export function taobaoParcels(fields, platformOrderId, fallbackCode = '', rules,
   });
 }
 
-async function collectTaobao(cookie, { fetchImpl, now, maxPages, knownOrders = [], targetOrder, rules, runLogistics, onProgress, durableLogistics, onCookieRefresh }) {
+async function collectTaobao(cookie, { fetchImpl, now, maxPages, knownOrders = [], targetOrder, rules, runLogistics, onProgress,
+  durableLogistics, onCookieRefresh, incremental }) {
   const session = { cookie, fetchImpl, now, onCookieRefresh };
   const orders = [], shipments = [], orderUpdates = [], warnings = [], logisticsFailures = [];
   const seen = new Set();
@@ -503,12 +506,8 @@ async function collectTaobao(cookie, { fetchImpl, now, maxPages, knownOrders = [
     if (metadata.dateCheckedAt) orderUpdates.push(metadata);
   }
   await onProgress?.({ orders, shipments: [], orderUpdates, logisticsFailures: [], warnings: [...new Set(warnings)] });
-  const lastLogisticsCheck = id => {
-    const parcels = knownParcels(id);
-    return parcels.length ? Math.min(...parcels.map(parcel => parcel.logisticsDetailCheckedAt || 0)) : 0;
-  };
-  const candidates = [...new Set(logisticsOrders)].map(platformOrderId => ({ platformOrderId }))
-    .sort((a, b) => lastLogisticsCheck(a.platformOrderId) - lastLogisticsCheck(b.platformOrderId));
+  const candidates = detailCandidates([...new Set(logisticsOrders)].map(platformOrderId => ({ platformOrderId })),
+    { platform: 'taobao', known, orders, orderUpdates, incremental, now: now(), pickupCodes });
   const results = await runLogistics(candidates, collectComplete, {
     stage: 'taobao-detail', concurrency: 2, key: item => item.platformOrderId,
     onResult: async result => {
@@ -517,8 +516,7 @@ async function collectTaobao(cookie, { fetchImpl, now, maxPages, knownOrders = [
     },
   });
   const byOrder = new Map(candidates.map((item, index) => [item.platformOrderId, results[index]]));
-  for (const id of new Set(logisticsOrders)) shipments.push(...byOrder.get(id).shipments);
-  for (const item of candidates) if (!logisticsOrders.includes(item.platformOrderId)) shipments.push(...byOrder.get(item.platformOrderId).shipments);
+  for (const id of new Set([...logisticsOrders, ...byOrder.keys()])) shipments.push(...(byOrder.get(id)?.shipments || []));
   if (skippedCount) warnings.push(`订单筛选：本轮保留${orders.length}笔，跳过${skippedCount}笔已结束或非待收货订单`);
   Object.assign(collectionCoverage, { seenOrders: seen.size, activeOrders: new Set([...orders.map(order => order.platformOrderId), ...logisticsOrders]).size });
   return { orders, shipments, orderUpdates, logisticsFailures, collectionCoverage, warnings: [...new Set(warnings)], refreshedCookie: session.cookie };
@@ -575,7 +573,7 @@ export function pddParcels(order, cabinet, rules) {
       arrivalAtPrecision: arrivalAt ? logisticsTimePrecision(arrivalTime) : 'unknown' };
   });
 }
-async function collectPdd(cookie, { fetchImpl, maxPages, now, knownOrders = [], targetOrder, rules, runLogistics, onProgress, durableLogistics }) {
+async function collectPdd(cookie, { fetchImpl, maxPages, now, knownOrders = [], targetOrder, rules, runLogistics, onProgress, durableLogistics, incremental }) {
   const uid = cookie.match(/(?:^|;\s*)(?:pdd_user_id|pdduid)=([^;]+)/)?.[1];
   if (!uid) expired();
   const headers = { Referer: 'https://mobile.yangkeduo.com/orders.html' };
@@ -802,6 +800,7 @@ async function collectPdd(cookie, { fetchImpl, maxPages, now, knownOrders = [], 
         }
         const orderStatus = pddStatusText(order) || (kind === 'to_ship' ? '待发货' : kind === 'in_transit' ? '待收货' : asText(order.order_status));
         listedOrders.set(platformOrderId, { order: merged, kind: useIncoming ? kind : previous.kind,
+          shippingAlert: previous?.shippingAlert || pddShippingAlert(order),
           orderStatus: useIncoming ? orderStatus : previous.orderStatus, parcels: [...parcels.values()] });
       }
       if (!newCount) { warnings.push(`平台${type === 'unshipping' ? '待发货' : '待收货'}分页重复，停止该范围采集并保留已有记录`); break; }
@@ -811,7 +810,7 @@ async function collectPdd(cookie, { fetchImpl, maxPages, now, knownOrders = [], 
     }
   }
   const listed = [];
-  for (const [platformOrderId, { order, kind, orderStatus, parcels }] of listedOrders) {
+  for (const [platformOrderId, { order, kind, orderStatus, parcels, shippingAlert }] of listedOrders) {
     const metadata = { platformOrderId,
       amount: Number.isFinite(order.order_amount) ? order.order_amount / 100 : null, orderDate: timestamp(order.order_time || order.created_time || order.create_time),
       ...(timestamp(order.order_time || order.created_time || order.create_time) ? { orderDateOrigin: 'list', orderDatePrecision: orderTimePrecision(order.order_time || order.created_time || order.create_time) } : {}),
@@ -822,14 +821,10 @@ async function collectPdd(cookie, { fetchImpl, maxPages, now, knownOrders = [], 
     }
     orders.push({ ...metadata, title: (order.order_goods || []).map(g => g.goods_name || g.goods_title || '').filter(Boolean).join(' / '),
       imageUrl: productImage(order.order_goods, ['thumb_url', 'thumbUrl']) });
-    listed.push({ platformOrderId, kind, orderStatus, parcels });
+    listed.push({ platformOrderId, kind, orderStatus, parcels, shippingAlert });
   }
   await onProgress?.({ orders, shipments: [], orderUpdates, logisticsFailures: [], warnings: [...new Set(warnings)] });
-  const candidates = listed.map(item => ({ ...item, parcels: [...item.parcels] }));
-  for (const candidate of candidates) for (const parcel of activeKnownParcels(knownOrders.find(order => asText(order.platformOrderId) === candidate.platformOrderId))) {
-    if (!candidate.parcels.some(item => item.waybillNo === pddWaybill(parcel.waybillNo))) candidate.parcels.push({
-      platformOrderId: candidate.platformOrderId, waybillNo: pddWaybill(parcel.waybillNo), carrier: asText(parcel.carrier), status: parcel.status });
-  }
+  const candidates = listed.filter(item => item.parcels.length || item.kind === 'in_transit' || activeKnownParcels(known.get(item.platformOrderId)).length);
   for (const order of activeKnownOrders(knownOrders, seen, knownOrders.length)) {
     const platformOrderId = asText(order.platformOrderId);
     const parcels = activeKnownParcels(order).map(parcel => ({
@@ -837,12 +832,12 @@ async function collectPdd(cookie, { fetchImpl, maxPages, now, knownOrders = [], 
     }));
     candidates.push({ platformOrderId, parcels, missingFromList: true });
   }
-  const lastChecked = id => {
-    const parcels = activeKnownParcels(knownOrders.find(order => asText(order.platformOrderId) === id));
-    return parcels.length ? Math.min(...parcels.map(parcel => parcel.logisticsCheckedAt || 0)) : 0;
-  };
-  const selected = candidates.filter(candidate => candidate.parcels.length || candidate.missingFromList || candidate.kind === 'in_transit')
-    .sort((a, b) => lastChecked(a.platformOrderId) - lastChecked(b.platformOrderId));
+  const selected = detailCandidates(candidates, { platform: 'pdd', known, orders, orderUpdates, incremental, now: now() });
+  for (const candidate of selected) for (const parcel of activeKnownParcels(known.get(candidate.platformOrderId))) {
+    if (!candidate.parcels.some(item => item.waybillNo === pddWaybill(parcel.waybillNo))) candidate.parcels.push({
+      platformOrderId: candidate.platformOrderId, waybillNo: pddWaybill(parcel.waybillNo), carrier: asText(parcel.carrier), status: parcel.status,
+    });
+  }
   let interrupted = 0, interruption;
   const results = await runLogistics(selected, async candidate => {
     const generation = interrupted;
@@ -855,8 +850,7 @@ async function collectPdd(cookie, { fetchImpl, maxPages, now, knownOrders = [], 
     stage: 'pdd-logistics', concurrency: 2, key: item => item.platformOrderId, onResult: applyResult,
   });
   const byOrder = new Map(selected.map((item, index) => [item.platformOrderId, results[index]]));
-  for (const candidate of candidates) shipments.push(...(byOrder.get(candidate.platformOrderId)?.shipments || candidate.parcels));
-  for (const item of selected) if (!candidates.some(candidate => candidate.platformOrderId === item.platformOrderId)) shipments.push(...byOrder.get(item.platformOrderId).shipments);
+  for (const id of new Set([...listed.map(item => item.platformOrderId), ...byOrder.keys()])) shipments.push(...(byOrder.get(id)?.shipments || []));
   for (const parcel of await collectSplits(results)) {
     const index = shipments.findIndex(current => current.platformOrderId === parcel.platformOrderId && current.waybillNo === parcel.waybillNo);
     if (index < 0) shipments.push(parcel); else shipments[index] = parcel;
@@ -916,8 +910,10 @@ export function jdParcels(data, platformOrderId, checkedAt, rules) {
   });
 }
 
-async function collectJd(cookie, { fetchImpl, now, maxPages, knownOrders = [], targetOrder, rules, runLogistics, onProgress, durableLogistics, onCookieRefresh }) {
+async function collectJd(cookie, { fetchImpl, now, maxPages, knownOrders = [], targetOrder, rules, runLogistics, onProgress,
+  durableLogistics, onCookieRefresh, incremental }) {
   const orders = [], shipments = [], orderUpdates = [], logisticsFailures = [], warnings = [];
+  const previous = new Map(knownOrders.map(order => [asText(order.platformOrderId), order]));
   const session = { cookie };
   const request = async (functionId, input, detail = false) => {
     // Verified 2026-11-01 with fresh Node requests: PC Cookie is sufficient;
@@ -939,7 +935,7 @@ async function collectJd(cookie, { fetchImpl, now, maxPages, knownOrders = [], t
     const checkedAt = now();
     try {
       const data = await request('pcdetail_traceMultiPackage', { orderId: platformOrderId }, true);
-      const known = knownOrders.find(order => asText(order.platformOrderId) === platformOrderId);
+      const known = previous.get(platformOrderId);
       const returnedParcels = jdParcels(data, platformOrderId, checkedAt, rules).filter(parcel => activeParcel(known, parcel.waybillNo));
       const parcels = returnedParcels.filter(parcel => {
         if (!parcel.logisticsEvents.length && !parcel.pickupCode && known?.shipments?.some(old => asText(old.waybillNo) === parcel.waybillNo)) {
@@ -996,7 +992,7 @@ async function collectJd(cookie, { fetchImpl, now, maxPages, knownOrders = [], t
       if (!platformOrderId || seen.has(platformOrderId)) continue;
       seen.add(platformOrderId); added++;
       const kind = jdOrderKind(order);
-      const known = knownOrders.find(item => asText(item.platformOrderId) === platformOrderId);
+      const known = previous.get(platformOrderId);
       if (known && !isActiveKnownOrder(known) || kind === 'skip' && !known) { if (kind === 'skip') skipped++; continue; }
       const rawAmount = order.itemPayInfo?.shouldPay;
       const metadata = { platformOrderId,
@@ -1014,22 +1010,24 @@ async function collectJd(cookie, { fetchImpl, now, maxPages, knownOrders = [], t
     if (page === maxPages) warnings.push('已达到京东分页上限；缺席订单不会删除或标记已取');
   }
   for (const order of activeKnownOrders(knownOrders, new Set(candidates), knownOrders.length)) candidates.add(asText(order.platformOrderId));
-  const lastChecked = id => {
-    const known = knownOrders.find(order => asText(order.platformOrderId) === id);
-    const parcels = activeKnownParcels(known);
-    return parcels.length ? Math.min(...parcels.map(parcel => parcel.logisticsCheckedAt || 0)) : known?.dateCheckedAt || 0;
-  };
   await onProgress?.({ orders, shipments: [], orderUpdates, logisticsFailures: [], warnings: [...new Set(warnings)] });
-  await collectDetails([...candidates].sort((a, b) => lastChecked(a) - lastChecked(b)).map(platformOrderId => ({ platformOrderId })));
+  await collectDetails(detailCandidates([...candidates].map(platformOrderId => ({ platformOrderId })),
+    { platform: 'jd', known: previous, orders, orderUpdates, incremental, now: now() }));
   if (skipped) warnings.push(`京东订单筛选：保留${orders.length}笔待发货/待收货订单，跳过${skipped}笔已结束或非快递订单`);
   return { orders, shipments, orderUpdates, logisticsFailures, warnings: [...new Set(warnings)], refreshedCookie: session.cookie };
 }
 
 export function createCollector({ fetchImpl = fetch, now = Date.now, maxPages = 5, getLogisticsRules } = {}) {
-  return async (account, cookie, { trackedOrderIds = [], knownOrders = [], targetOrder, runLogistics = parallelLogistics, onProgress, durableLogistics = false, onCookieRefresh } = {}) => {
+  return async (account, cookie, { trackedOrderIds = [], knownOrders = [], targetOrder, runLogistics = parallelLogistics,
+    onProgress, durableLogistics = false, onCookieRefresh, automatic = false, incremental = automatic } = {}) => {
     if (targetOrder && !isActiveKnownOrder(targetOrder)) return { orders: [], orderUpdates: [], shipments: [], logisticsFailures: [], warnings: [] };
     const rules = getLogisticsRules ? JSON.parse(JSON.stringify(getLogisticsRules())) : undefined;
-    const options = { fetchImpl, now, maxPages, trackedOrderIds, knownOrders: targetOrder ? [targetOrder] : knownOrders, targetOrder, rules, runLogistics, durableLogistics, onCookieRefresh,
+    const options = { now, maxPages, trackedOrderIds, knownOrders: targetOrder ? [targetOrder] : knownOrders, targetOrder, rules, runLogistics,
+      incremental, durableLogistics, onCookieRefresh,
+      fetchImpl: automatic ? (...args) => {
+        if (quietUntil(now())) throw new CollectorError('COLLECTION_QUIET', '夜间暂停自动采集');
+        return fetchImpl(...args);
+      } : fetchImpl,
       onProgress: onProgress ? result => onProgress({ ...structuredClone(result), ...(rules ? { logisticsRules: rules } : {}) }) : undefined };
     const collect = { taobao: collectTaobao, pdd: collectPdd, jd: collectJd }[account.platform];
     if (!collect) throw new CollectorError('INVALID_PLATFORM', '不支持的授权平台');

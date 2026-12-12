@@ -30,6 +30,8 @@ public final class AssistantStore extends SQLiteOpenHelper {
     private volatile long snapshotCachedAt;
     private long projectionAt;
     private volatile DisplayCache displayCache;
+    private String committedState;
+    private ShipmentRows stateRows, displayRows;
 
     private static final class DisplayCache {
         final String snapshot, overview;
@@ -42,7 +44,7 @@ public final class AssistantStore extends SQLiteOpenHelper {
     }
 
     private AssistantStore(Context context) {
-        super(context, "assistant.db", null, 2);
+        super(context, "assistant.db", null, 3);
         appContext = context.getApplicationContext();
         setWriteAheadLoggingEnabled(true);
         try (InputStream stream = appContext.getAssets().open("pickcode-core.js")) {
@@ -57,41 +59,60 @@ public final class AssistantStore extends SQLiteOpenHelper {
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE assistant_state (id INTEGER PRIMARY KEY CHECK (id=1), payload TEXT NOT NULL)");
         createDisplayCache(db);
+        ShipmentRows.create(db);
     }
     @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
-        if (from == 1 && to == 2) createDisplayCache(db);
-        else throw new IllegalStateException("Unsupported database version");
+        if (to != 3 || (from != 1 && from != 2)) throw new IllegalStateException("Unsupported database version");
+        if (from == 1) createDisplayCache(db);
+        // The first successful command splits legacy roots after the original upgrade backup.
+        ShipmentRows.create(db);
     }
     private static void createDisplayCache(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE assistant_display (id INTEGER PRIMARY KEY CHECK (id=1), snapshot TEXT NOT NULL, overview TEXT NOT NULL, revision INTEGER NOT NULL)");
+        db.execSQL("CREATE TABLE assistant_display (id INTEGER PRIMARY KEY CHECK (id=1), snapshot TEXT NOT NULL,"
+                + " overview TEXT NOT NULL, revision INTEGER NOT NULL)");
     }
 
     // Display reads may use the last committed result while a mutation is still computing.
     public JSONObject displaySnapshot() throws Exception {
-        try { return new JSONObject(display().snapshot); }
+        try { return new JSONObject(display(true).snapshot); }
         catch (org.json.JSONException invalid) { return refreshSnapshot(); }
     }
-    public JSONObject overview() throws Exception { return new JSONObject(display().overview); }
-    boolean hasDisplaySnapshot() { return displayCache != null; }
+    public JSONObject overview() throws Exception { return new JSONObject(display(false).overview); }
+    // Unlike UI reads, a sync must wait for any current binding, authorization or operation commit.
+    synchronized JSONObject committedOnline() throws Exception {
+        return overview().getJSONObject("online");
+    }
+    synchronized JSONArray queuedOperations() throws Exception {
+        if (committedOnline().optInt("pendingCount", -1) == 0) return new JSONArray();
+        return displaySnapshot().getJSONArray("operations");
+    }
+    boolean hasDisplaySnapshot() {
+        DisplayCache saved = displayCache;
+        return saved != null && saved.snapshot != null;
+    }
     boolean displayNeedsRefresh() { return snapshotCache == null || android.os.SystemClock.elapsedRealtime() - snapshotCachedAt >= 1_000; }
 
-    private DisplayCache display() throws Exception {
+    private DisplayCache display(boolean withSnapshot) throws Exception {
         DisplayCache saved = displayCache;
-        if (saved != null) return saved;
+        if (saved != null && (!withSnapshot || saved.snapshot != null)) return saved;
         synchronized (this) {
-            if (displayCache != null) return displayCache;
+            saved = displayCache;
+            if (saved != null && (!withSnapshot || saved.snapshot != null)) return saved;
             SQLiteDatabase db = getReadableDatabase();
-            String savedSnapshot = scalarText(db, "SELECT COALESCE((SELECT snapshot FROM assistant_display WHERE id=1),'')");
-            if (!savedSnapshot.isEmpty()) {
-                    try {
-                        String savedOverview = scalarText(db, "SELECT COALESCE((SELECT overview FROM assistant_display WHERE id=1),'')");
-                        JSONObject summary = new JSONObject(savedOverview);
-                        if (summary.has("stats") && summary.has("online")) {
-                            displayCache = new DisplayCache(savedSnapshot, savedOverview);
-                        }
-                    } catch (org.json.JSONException invalid) { /* Rebuild a damaged derived cache from the original state. */ }
-            }
-            if (displayCache == null) snapshot();
+            try {
+                String overview = saved == null ? scalarText(db, "SELECT COALESCE((SELECT overview FROM assistant_display WHERE id=1),'')") : saved.overview;
+                JSONObject summary = new JSONObject(overview);
+                if (summary.has("stats") && summary.has("online")) {
+                    // Scheduling and queue checks do not need to read any shipment history.
+                    if (!withSnapshot) return displayCache = new DisplayCache(null, overview);
+                    String root = scalarText(db, "SELECT COALESCE((SELECT snapshot FROM assistant_display WHERE id=1),'')");
+                    if (!root.isEmpty()) {
+                        displayRows = ShipmentRows.load(db, ShipmentRows.DISPLAY);
+                        return displayCache = new DisplayCache(displayRows.expand(ShipmentRows.DISPLAY, root), overview);
+                    }
+                }
+            } catch (org.json.JSONException invalid) { /* Rebuild a damaged derived cache from the original state. */ }
+            snapshot();
             return displayCache;
         }
     }
@@ -148,6 +169,14 @@ public final class AssistantStore extends SQLiteOpenHelper {
     private static String scalarText(SQLiteDatabase db, String sql) {
         try (SQLiteStatement statement = db.compileStatement(sql)) { return statement.simpleQueryForString(); }
     }
+    private String readState(SQLiteDatabase db) throws Exception {
+        if (committedState == null) {
+            String root = scalarText(db, "SELECT COALESCE((SELECT payload FROM assistant_state WHERE id=1),'')");
+            stateRows = ShipmentRows.load(db, ShipmentRows.STATE);
+            committedState = stateRows.expand(ShipmentRows.STATE, root);
+        }
+        return committedState;
+    }
     private static <T> T measure(CoreEngine.PhaseObserver observer, String phase, Measured<T> operation) throws Exception {
         long startedAt = System.nanoTime(); boolean success = false;
         try { T value = operation.run(); success = true; return value; }
@@ -159,9 +188,10 @@ public final class AssistantStore extends SQLiteOpenHelper {
         measure(observer, "database_read", () -> { db.beginTransaction(); return null; });
         JSONObject result;
         DisplayCache nextDisplay;
+        String nextStateJson;
+        ShipmentRows nextStateRows = new ShipmentRows(), nextDisplayRows = new ShipmentRows();
         try {
-            String state = measure(observer, "database_read", () -> scalarText(db,
-                    "SELECT COALESCE((SELECT payload FROM assistant_state WHERE id=1),'')"));
+            String state = measure(observer, "database_read", () -> readState(db));
             measure(observer, "upgrade_backup", () -> { backupBeforeUpgrade(state); return null; });
             JSONObject request = new JSONObject().put("action", action).put("payload", payload);
             String committed = snapshotCache != null && ("syncMeta".equals(action) || "syncMetadata".equals(action))
@@ -182,25 +212,33 @@ public final class AssistantStore extends SQLiteOpenHelper {
             }
             final long nextRevision = revision;
             nextDisplay = measure(observer, "projection", () -> displayValue(result, nextRevision));
-            final JSONObject committedOutput = output;
-            measure(observer, "persistence", () -> {
-                // Persist snapshot normalization only when it changes the state behind the display.
-                if (!"snapshot".equals(action) || !state.equals(committedOutput.getJSONObject("state").toString())) {
+            JSONObject nextState = output.getJSONObject("state");
+            nextStateJson = measure(observer, "persistence", () -> {
+                String root = nextStateRows.compact(ShipmentRows.STATE, nextState);
+                nextStateRows.persist(db, ShipmentRows.STATE, stateRows);
+                if (!"snapshot".equals(action) || !root.equals(scalarText(db, "SELECT COALESCE((SELECT payload FROM assistant_state WHERE id=1),'')"))) {
                     ContentValues values = new ContentValues(); values.put("id", 1);
-                    values.put("payload", committedOutput.getJSONObject("state").toString());
+                    values.put("payload", root);
                     db.replaceOrThrow("assistant_state", null, values);
                 }
                 if (nextDisplay != null) {
+                    String snapshot = nextDisplayRows.compact(ShipmentRows.DISPLAY, result);
+                    nextDisplayRows.persist(db, ShipmentRows.DISPLAY, displayRows);
                     ContentValues cached = new ContentValues();
-                    cached.put("id", 1); cached.put("snapshot", nextDisplay.snapshot); cached.put("overview", nextDisplay.overview); cached.put("revision", nextRevision);
+                    cached.put("id", 1); cached.put("snapshot", snapshot);
+                    cached.put("overview", nextDisplay.overview); cached.put("revision", nextRevision);
                     db.replaceOrThrow("assistant_display", null, cached);
                 }
-                db.setTransactionSuccessful(); return null;
+                String full = nextState.toString();
+                db.setTransactionSuccessful(); return full;
             });
         } finally { measure(observer, "persistence", () -> { db.endTransaction(); return null; }); }
         // Publish only committed state, and never expose a mutable shared JSONObject to callers.
+        committedState = nextStateJson;
+        stateRows = nextStateRows;
         snapshotCache = null;
         if (nextDisplay != null) {
+            displayRows = nextDisplayRows;
             displayCache = nextDisplay;
             snapshotCache = nextDisplay.snapshot;
             snapshotCachedAt = android.os.SystemClock.elapsedRealtime();

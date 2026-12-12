@@ -1,9 +1,21 @@
 # App 同步协议 v1（3.2.0 规范投影）
 
 3.2.0 手机使用 `GET /v1/snapshot?view=compact&dataVersion=<64位hex，可省略>`。
-`projectionVersion:2` 与 `dataVersion` 标识轻量实体版本。版本未变时 `metadataOnly:true`，省略订单、运单、标识、别名、隐藏/删除及事件数组；客户端必须已有相同 `dataVersion` 才能应用元数据。授权范围或业务实体变化返回完整轻量实体；纯检查时间不推动实体版本。
+`projectionVersion:2` 与 `dataVersion` 标识轻量实体版本。版本未变时 `metadataOnly:true`，省略订单、运单、标识、别名、隐藏/删除及事件数组；
+客户端必须已有相同 `dataVersion` 才能应用元数据。纯检查时间不推动实体版本。未协商增量时，授权范围或业务实体变化返回完整轻量实体。
 
-每个运单的 `platformView.version=1` 统一提供状态、送达方式、`awaitingShipment`、是否待人工确认、站点/原始位置/柜位、派送员号码、字段质量和 `evidenceKey`。手机保留短信匹配和人工覆盖，不再次解析平台物流。详见 `docs/backend-order-authority-upgrade.md`。
+未按账号过滤的 compact 请求带 `X-PickCode-Delta: 1` 时，后台声明 `shipment_delta_v1`、`hourly_changes_v1`。
+有同设备基线且允许增量时返回 `metadataOnly:false` 和 `delta:{version:1,base,orders,shipments}`，后两项为本次订单和运单行数。
+`orders` 包含变更订单及变更运单的父单，`shipments` 是变更运单的整行，标识和事件随运单筛选。未下发的运单保持不变，不能按缺席删除。
+授权范围、别名、实体移除、规则版本改变或指纹基线不可用时，实体更新回退到完整快照。基线只缓存最近 32 组设备和版本的指纹。
+手机确认基准、父单、数量和 ID 唯一性后事务提交；无效增量不推进游标，下次请求省略版本与 ETag，恢复完整数据。
+
+设备可用 `X-PickCode-Version: <64位小写hex>` 发起 `GET /v1/device/changes`。每设备只保留一个等待请求，最长 6 小时。
+按北京时间整点合并检查，重新核对设备授权，业务版本变化才结束等待并返回精确的 `{"changed":true}`。随后手机用原设备权限拉取快照。
+无变化继续等待；到期、撤权、替换或到达午夜以 `{}` 结束。00:00 至 06:00 前的新订阅返回 204。无心跳、无通知内容、无自动重连循环。
+订阅依赖进程与网络存活。距成功拉取 6 小时由 Android 联网任务兜底，静默期间到期顺延至 06:00，系统可能进一步延后。主动打开或手动刷新仍可同步。
+
+每个运单的 `platformView.version=1` 统一提供状态、送达方式、`awaitingShipment`、是否待人工确认、站点/原始位置/柜位、派送员号码、字段质量和 `evidenceKey`。手机保留短信匹配和人工覆盖，不再次解析平台物流。详见 `../docs/backend-order-authority-upgrade.md`。
 
 设备 `GET /v1/shipments/:id/logistics` 返回 `{shipmentId,orderId,evidenceKey,logisticsState,logisticsEvents,logisticsTruncated}`。ID 为 32 位 hex，历史别名解析后对运单及订单再次校验授权。详情只读、不触发采集；客户端校验当前绑定和证据版本后缓存。
 
@@ -36,6 +48,7 @@
 | GET /v1/connection | 设备；`{schemaVersion:1,serviceId,lanBaseUrl}`，只应经已绑定可信地址获取 |
 | POST /v1/accounts/sync | 设备；请求获授权账号采集，可选布尔 `onlyIfStale`，不是同步完成回执 |
 | GET /v1/snapshot | 设备；完整快照，支持ETag/If-None-Match/304 |
+| GET /v1/device/changes | 设备；等待整点业务变更信号，限当前授权 |
 | POST /v1/operations | 设备；批量幂等人工操作 |
 
 ## 服务端3.1.1初始化与管理会话
@@ -93,6 +106,9 @@
 ## 局域网连接与采集摘要（兼容 v1）
 
 ### 定时与条件采集
+
+北京时间 00:00 至 06:00 前暂停后台自动采集与自动续跑，保留主动操作。白天自动巡检保留平台列表发现新单；
+普通在途且证据无变化时复用近期详情，约一小时复核；状态、运单、异常、派送和取件等变化优先核对。指定订单与手动强刷保留原冷却。
 
 后台每30秒检查到期账号，独立于手机运行。`intervalMinutes` 支持15/30/60，默认15；京东、拼多多、淘宝分别使用每15分钟周期内第0、5、10分钟开始的窗口。自动采集距离其他平台最近一次开始至少5分钟，服务重启或定时器延迟时不同时补跑三个平台。手动、条件补采集和续跑仍走原任务队列与5分钟账号冷却，不受平台窗口限制。
 

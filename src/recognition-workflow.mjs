@@ -54,7 +54,9 @@ export function recognitionProblems(shipment, now, rules, platformView) {
 }
 
 export class RecognitionWorkflow {
-  constructor({ store, requestOrder, analyze, refreshAnalysis, evaluateReport, authorizeReport = () => true, now = Date.now, automaticEvents = true }) {
+  constructor({ store, requestOrder, collectionResumeAt, analyze, refreshAnalysis, evaluateReport, authorizeReport = () => true,
+    now = Date.now, automaticEvents = true }) {
+    this.collectionResumeAt = collectionResumeAt;
     Object.assign(this, { store, db: store.db, requestOrder, analyze, refreshAnalysis, evaluateReport, authorizeReport, now, automaticEvents });
     this.closed = false; this.running = null; this.dailyRunning = null;
     this.db.exec(`CREATE TABLE IF NOT EXISTS recognition_tasks(id TEXT PRIMARY KEY,data TEXT NOT NULL);
@@ -239,6 +241,11 @@ export class RecognitionWorkflow {
   async retry(task, requests) {
     const scope = this.taskScope(task), pending = [], fingerprint = task.sourceFingerprint, evidenceVersion = task.evidenceVersion;
     if (scope.closed || scope.blocked || scope.partlyBlocked) { this.reevaluate(task); return; }
+    const resumeAt = this.collectionResumeAt?.(this.now());
+    if (resumeAt) {
+      this.save({ ...task, nextRetryAt: resumeAt, reasonCode: 'COLLECTION_DEFERRED' });
+      return;
+    }
     for (const current of new Map(scope.sources.map(scope => [`${scope.account.id}:${scope.order.id}`, scope])).values()) {
       const saved = (task.pendingJobs || []).find(job => job.accountId === current.account.id && job.orderId === current.order.id);
       let job = this.persistedJob(saved?.id);
@@ -253,6 +260,8 @@ export class RecognitionWorkflow {
     }
     this.save({ ...task, status: 'retrying', pendingJobs: pending.map(({ job }) => ({ id: job.id, accountId: job.accountId, orderId: job.orderId })),
       nextRetryAt: Math.max(0, ...pending.map(({ job }) => job.retryAt || 0)) });
+    // A pre-midnight cooldown can already have placed the job in the morning queue.
+    if (pending.some(({ job }) => job.resumeAt != null && job.retryAt > this.now())) return;
     const jobs = await Promise.all(pending.map(record => record.done));
     if (this.closed) return;
     task = this.task(task.id);

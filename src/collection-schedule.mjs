@@ -1,6 +1,12 @@
 const MINUTE = 60000;
+const HOUR = 60 * MINUTE;
 const PLATFORMS = ['jd', 'pdd', 'taobao'];
 export const COLLECTION_COOLDOWN = 5 * MINUTE;
+
+export function quietUntil(now) {
+  const elapsed = (now + 8 * HOUR) % (24 * HOUR);
+  return elapsed < 6 * HOUR ? now - elapsed + 6 * HOUR : 0;
+}
 
 export function scheduledPlatform(now) {
   return PLATFORMS[Math.floor(now / COLLECTION_COOLDOWN) % PLATFORMS.length];
@@ -8,7 +14,9 @@ export function scheduledPlatform(now) {
 
 export function scheduledSyncAt(platform, after, intervalMinutes = 15) {
   const interval = intervalMinutes * MINUTE, offset = PLATFORMS.indexOf(platform) * COLLECTION_COOLDOWN;
-  return (Math.floor((after - offset) / interval) + 1) * interval + offset;
+  const slot = (Math.floor((after - offset) / interval) + 1) * interval + offset;
+  const morning = quietUntil(slot);
+  return morning ? morning + offset : slot;
 }
 
 export function isCollectionStale(account, now) {

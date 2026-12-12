@@ -6,15 +6,161 @@ import { join } from 'node:path';
 import { Store } from '../src/store.mjs';
 import { createSyncJobs } from '../src/sync-jobs.mjs';
 import { createService } from '../src/service.mjs';
-import { scheduledPlatform, scheduledSyncAt, isCollectionStale } from '../src/collection-schedule.mjs';
+import { createCollector } from '../src/collectors.mjs';
+import { scheduledPlatform, scheduledSyncAt, isCollectionStale, quietUntil } from '../src/collection-schedule.mjs';
 
 const MINUTE = 60000;
-const START = Date.parse('2026-11-10T00:00:00+08:00');
+const MIDNIGHT = Date.parse('2026-11-10T00:00:00+08:00');
+const START = MIDNIGHT + 8 * 60 * MINUTE;
+const MORNING = MIDNIGHT + 6 * 60 * MINUTE;
 const KEY = Buffer.alloc(32, 19);
 const ADMIN = 'schedule-test-admin-secret-at-least-32-characters';
 const empty = () => ({ orders: [], shipments: [] });
 const save = (store, platform, id = platform, fields = {}) => store.saveAccount({ platform, label: id, cookie: 'synthetic', ...fields }, id, true);
 const settle = jobs => Promise.all([...jobs.running.values()]);
+
+test('midnight stops automatic jobs until staggered Beijing morning slots, even with overdue account schedules', async t => {
+  let now = MIDNIGHT - 60 * MINUTE;
+  const calls = [];
+  const store = new Store({ key: KEY, now: () => now });
+  const jobs = createSyncJobs({ store, now: () => now, collector: async account => { calls.push([account.platform, now]); return empty(); } });
+  t.after(async () => { await jobs.close(); store.close(); });
+  assert.equal(quietUntil(MIDNIGHT - 1), 0);
+  assert.equal(quietUntil(MIDNIGHT), MORNING);
+  assert.equal(quietUntil(MORNING - 1), MORNING);
+  assert.equal(quietUntil(MORNING), 0);
+  for (const [platform, offset] of [['jd', 0], ['pdd', 5], ['taobao', 10]]) {
+    save(store, platform);
+    for (const interval of [15, 30, 60]) {
+      assert.equal(scheduledSyncAt(platform, MIDNIGHT - 1, interval), MORNING + offset * MINUTE);
+    }
+  }
+  for (now = MIDNIGHT; now < MORNING; now += 30000) assert.deepEqual(jobs.runDue(), []);
+  for (now = MORNING; now < MORNING + 15 * MINUTE; now += 30000) { jobs.runDue(); await settle(jobs); }
+  assert.deepEqual(calls, [['jd', MORNING], ['pdd', MORNING + 5 * MINUTE], ['taobao', MORNING + 10 * MINUTE]]);
+});
+
+test('an automatic batch crossing midnight defers its next platform request through restart without using a retry', async t => {
+  let now = MIDNIGHT - 1;
+  const store = new Store({ key: KEY, now: () => now });
+  const calls = [];
+  const collector = createCollector({ now: () => now, fetchImpl: async url => {
+    const name = new URL(url).searchParams.get('functionId');
+    calls.push([name, now]);
+    if (now < MIDNIGHT) now = MIDNIGHT;
+    if (name === 'pcorder_center_list') {
+      return Response.json({ success: true, data: { totalNum: 1, orderList: [{ orderId: 'one', statusInfo: { orderStateName: '待收货' } }] } });
+    }
+    return Response.json({ code: 0, multiPackageTrackInfoList: [] });
+  } });
+  const open = () => createSyncJobs({ store, now: () => now, collector });
+  let jobs = open();
+  t.after(async () => { await jobs.close(); store.close(); });
+  const account = save(store, 'jd', 'jd', { cookie: 'thor=SYNTHETIC' });
+  const pending = jobs.request(account.id, '', { automatic: true });
+  await settle(jobs);
+  assert.equal(pending.job.state, 'queued');
+  assert.equal(pending.job.retryAt, MORNING);
+  assert.equal(pending.job.retryCount, 0);
+  await jobs.close();
+  jobs = open();
+  now = MORNING - 1;
+  jobs.pump(account.id); await settle(jobs);
+  assert.deepEqual(calls, [['pcorder_center_list', MIDNIGHT - 1]]);
+  now = MORNING;
+  jobs.pump(account.id); await settle(jobs);
+  assert.equal(jobs.read(pending.job.id).state, 'completed');
+  assert.deepEqual(calls.slice(1), [['pcorder_center_list', MORNING], ['pcdetail_traceMultiPackage', MORNING]]);
+});
+
+test('manual detail bypasses a sleeping full job and the delayed platform slot survives a 06:01 restart', async t => {
+  let now = MIDNIGHT;
+  const calls = [], store = new Store({ key: KEY, now: () => now });
+  const account = save(store, 'taobao');
+  store.importResult(account.id, { orders: [{ platformOrderId: 'one', orderStatus: '待收货' }], shipments: [] });
+  const orderId = store.snapshot([account.id]).orders[0].id;
+  const open = () => createSyncJobs({ store, now: () => now, collector: async (_account, _cookie, options) => {
+    calls.push([options.targetOrder?.id, options.automatic, now]);
+    return empty();
+  } });
+  let jobs = open();
+  t.after(async () => { await jobs.close(); store.close(); });
+  const delayed = jobs.request(account.id, '', { automatic: true });
+  const detail = jobs.request(account.id, orderId);
+  await settle(jobs);
+  assert.equal(detail.job.state, 'completed');
+  assert.equal(delayed.job.retryAt, MORNING + 10 * MINUTE);
+  await jobs.close();
+  now = MORNING + MINUTE;
+  jobs = open();
+  jobs.pump(account.id); await settle(jobs);
+  assert.deepEqual(calls, [[orderId, false, MIDNIGHT]]);
+  now = MORNING + 10 * MINUTE;
+  jobs.pump(account.id); await settle(jobs);
+  assert.deepEqual(calls.at(-1), [undefined, true, now]);
+  assert.equal(jobs.read(delayed.job.id).state, 'completed');
+});
+
+test('legacy jobs with no recorded trigger wait through the night, while explicit manual work survives restart', async t => {
+  let now = MIDNIGHT + 2 * 60 * MINUTE;
+  const calls = [], store = new Store({ key: KEY, now: () => now });
+  const open = () => createSyncJobs({ store, now: () => now, collector: async account => { calls.push(account.id); return empty(); } });
+  let jobs = open();
+  t.after(async () => { await jobs.close(); store.close(); });
+  for (const id of ['legacy', 'manual']) {
+    save(store, 'jd', id);
+    store.updateAccount(id, { lastAttemptAt: now });
+    jobs.request(id);
+  }
+  await jobs.close();
+  store.db.exec("UPDATE sync_job_summaries SET data=json_remove(data,'$.automatic') WHERE account_id='legacy'");
+  now += 5 * MINUTE;
+  jobs = open();
+  await Promise.resolve(); await settle(jobs);
+  assert.deepEqual(calls, ['manual']);
+  assert.equal(jobs.latest('legacy').retryAt, MORNING);
+  now = MORNING;
+  jobs.pump('legacy'); await settle(jobs);
+  assert.deepEqual(calls, ['manual', 'legacy']);
+});
+
+for (const targeted of [false, true]) {
+  test(`manual ${targeted ? 'detail' : 'full'} requested during an automatic fetch survives midnight and restart`, async t => {
+    let now = MIDNIGHT - MINUTE, entered, release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { entered = resolve; });
+    const store = new Store({ key: KEY, now: () => now }), calls = [];
+    const account = save(store, 'jd');
+    store.importResult(account.id, { orders: [{ platformOrderId: 'one', orderStatus: '待收货' }], shipments: [] });
+    const id = targeted ? store.snapshot([account.id]).orders[0].id : '';
+    const open = () => createSyncJobs({ store, now: () => now, collector: async (_account, _cookie, options) => {
+      calls.push([options.targetOrder?.id || '', options.automatic, now]);
+      if (options.automatic) {
+        entered(); await gate;
+        throw Object.assign(new Error('quiet'), { code: 'COLLECTION_QUIET' });
+      }
+      return empty();
+    } });
+    let jobs = open();
+    t.after(async () => { release(); await jobs.close(); store.close(); });
+    jobs.request(account.id, '', { automatic: true });
+    await started;
+    const manual = jobs.request(account.id, id);
+    assert.equal(jobs.request(account.id, id), manual);
+    now = MIDNIGHT;
+    release(); await settle(jobs);
+    assert.equal(manual.job.retryAt, MIDNIGHT + 4 * MINUTE);
+    await jobs.close();
+    jobs = open();
+    now += 4 * MINUTE - 1;
+    jobs.pump(account.id); await settle(jobs);
+    assert.equal(calls.length, 1);
+    now++;
+    jobs.pump(account.id); await settle(jobs);
+    assert.deepEqual(calls, [['', true, MIDNIGHT - MINUTE], [id, false, now]]);
+    assert.equal(jobs.read(manual.job.id).state, 'completed');
+  });
+}
 
 test('platform windows and strictly future slots stay aligned for every supported interval', () => {
   for (let minute = 0; minute < 60; minute++) {

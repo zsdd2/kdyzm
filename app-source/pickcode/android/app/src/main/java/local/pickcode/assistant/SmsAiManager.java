@@ -41,6 +41,8 @@ public final class SmsAiManager {
     private final Clock clock;
     private final AtomicReference<Scan> nextScan = new AtomicReference<>();
     private final AtomicBoolean scheduled = new AtomicBoolean();
+    // A manual request applies only to the current queue, never future scans or restarts.
+    private final Set<String> manualIds = new HashSet<>();
     private volatile boolean enabled;
     private volatile long generation;
     private String channelId = "", sessionKey = "";
@@ -135,6 +137,7 @@ public final class SmsAiManager {
     }
 
     private void discardPending() throws Exception {
+        manualIds.clear();
         Set<String> abandoned = new HashSet<>();
         for (int i = 0; i < pending.length(); i++) abandoned.add(fingerprint(pending.getJSONObject(i).optString("sourceSample")));
         for (int i = seen.length() - 1; i >= 0; i--) if (abandoned.contains(seen.getJSONObject(i).optString("fingerprint"))) seen.remove(i);
@@ -154,9 +157,12 @@ public final class SmsAiManager {
     public synchronized JSONObject analyzeNow() throws Exception {
         refreshSession();
         if (!enabled) throw new IllegalStateException("请先开启 AI 建议");
+        collectWaitingScan();
+        manualIds.clear();
         for (int i = 0; i < pending.length(); i++) {
             JSONObject item = pending.getJSONObject(i);
             if ("failed".equals(item.optString("status"))) item.put("status", "queued").remove("error");
+            if ("queued".equals(item.optString("status"))) manualIds.add(item.getString("id"));
         }
         persist(); schedule();
         return statusValue();
@@ -213,21 +219,28 @@ public final class SmsAiManager {
                 String selectedChannel, selectedSession, selectedRevision;
                 long selectedGeneration;
                 String observedSession;
+                Scan scanned;
+                long observedGeneration;
                 synchronized (this) {
                     refreshSession();
-                    if (!enabled || nextScan.get() == null && nextQueued() == null) return;
+                    scanned = collectWaitingScan();
+                    if (!enabled || nextQueued() == null) return;
                     observedSession = sessionKey;
+                    observedGeneration = generation;
                 }
                 JSONObject remote = backend.service();
-                observeService(remote, observedSession);
                 synchronized (this) {
                     refreshSession();
                     if (!enabled) { nextScan.set(null); return; }
+                    if (generation != observedGeneration) continue;
+                    observeService(remote, observedSession);
+                    // Re-evaluate this scan if the service revision invalidated its candidates.
+                    if (scanned != null && generation != observedGeneration) collect(scanned);
                     if (!serviceSnapshot.optBoolean("available")) { deferScan("后台默认AI服务暂不可用，请恢复后台服务后重试"); return; }
-                    Scan scan = nextScan.getAndSet(null);
-                    if (scan != null && scan.generation == generation) collect(scan);
+                    collectWaitingScan();
                     item = nextQueued();
                     if (item == null) return;
+                    manualIds.remove(item.getString("id"));
                     item.put("status", "generating");
                     selectedChannel = channelId; selectedSession = sessionKey; selectedRevision = serviceRevision; selectedGeneration = generation;
                     persist();
@@ -258,16 +271,22 @@ public final class SmsAiManager {
             catch (Exception localFailure) { nextScan.set(null); }
         } finally {
             scheduled.set(false);
-            if (nextScan.get() != null && enabled) schedule();
+            schedule();
         }
     }
 
-    private void deferScan(String message) throws Exception {
+    private Scan collectWaitingScan() throws Exception {
         Scan scan = nextScan.getAndSet(null);
-        if (enabled && scan != null && scan.generation == generation) collect(scan);
+        if (!enabled || scan == null || scan.generation != generation) return null;
+        collect(scan);
+        return scan;
+    }
+
+    private void deferScan(String message) throws Exception {
+        collectWaitingScan();
         for (int i = 0; i < pending.length(); i++) {
             JSONObject item = pending.getJSONObject(i);
-            if ("queued".equals(item.optString("status"))) item.put("status", "failed").put("error", message);
+            if (canAnalyze(item)) item.put("status", "failed").put("error", message);
         }
         persist();
     }
@@ -381,9 +400,14 @@ public final class SmsAiManager {
     private JSONObject nextQueued() {
         for (int i = 0; i < pending.length(); i++) {
             JSONObject item = pending.optJSONObject(i);
-            if ("queued".equals(item.optString("status"))) return item;
+            if (canAnalyze(item)) return item;
         }
         return null;
+    }
+
+    private boolean canAnalyze(JSONObject item) {
+        return "queued".equals(item.optString("status"))
+                && (manualIds.contains(item.optString("id")) || !OnlineSyncWindow.quiet(clock.now()));
     }
 
     private JSONObject statusValue() throws Exception {

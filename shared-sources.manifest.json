@@ -1,7 +1,3192 @@
 {
   "schemaVersion": 1,
-  "appSourcePolicy": null,
+  "appSourcePolicy": {
+    "directories": [
+      "android/app/src/main/java",
+      "android/app/src/main/res",
+      "android/gradle/wrapper",
+      "components",
+      "core",
+      "js_sdk",
+      "pages",
+      "services",
+      "static",
+      "uni_modules",
+      "utils"
+    ],
+    "explicitFiles": [
+      ".semgrep.yml",
+      "App.vue",
+      "LICENSE",
+      "android/app/build.gradle",
+      "android/app/src/main/AndroidManifest.xml",
+      "android/build.gradle",
+      "android/build.ps1",
+      "android/gradle.properties",
+      "android/gradlew",
+      "android/gradlew.bat",
+      "android/install.ps1",
+      "android/settings.gradle",
+      "docs/android-install.md",
+      "index.html",
+      "main.js",
+      "manifest.json",
+      "package-lock.json",
+      "package.json",
+      "pages.json",
+      "scripts/ai-context.mjs",
+      "scripts/ai-evidence.mjs",
+      "scripts/ai-server.mjs",
+      "scripts/ai-state.mjs",
+      "scripts/ai-status.mjs",
+      "scripts/ai-task-store.mjs",
+      "scripts/ai-task.mjs",
+      "scripts/check-build-budget.mjs",
+      "scripts/check-policy.mjs",
+      "scripts/scan-secrets.mjs",
+      "scripts/sync-android.mjs",
+      "scripts/uni-build.mjs",
+      "scripts/verify.mjs",
+      "server/src/logistics-contacts.js",
+      "server/src/logistics-rules.js",
+      "tests/build-assets.test.mjs",
+      "tests/build-budget.test.mjs",
+      "uni.scss",
+      "verification.config.json",
+      "vite.config.js"
+    ],
+    "omittedFiles": [
+      {
+        "path": "static/images/index.js",
+        "reason": "Unused upstream image barrel with a stale relative import."
+      },
+      {
+        "path": "static/images/searchCode.png",
+        "reason": "Unused upstream download QR; also excluded from the APK."
+      }
+    ]
+  },
   "files": [
+    {
+      "source": ".semgrep.yml",
+      "target": "app-source/pickcode/.semgrep.yml",
+      "kind": "text",
+      "sha256": "85fd11b000e39a15acbb115c151f0168bc8a32674e1b01bdacc89d516a2961d2"
+    },
+    {
+      "source": "android/app/build.gradle",
+      "target": "app-source/pickcode/android/app/build.gradle",
+      "kind": "text",
+      "sha256": "2a2443b0ae26617ce8dbda51de72c0ad961977d892163cd421347bcf9ef613ac"
+    },
+    {
+      "source": "android/app/src/main/AndroidManifest.xml",
+      "target": "app-source/pickcode/android/app/src/main/AndroidManifest.xml",
+      "kind": "text",
+      "sha256": "e9ebafa1af15167470d835a3b0510d118d85c191482f91624e7b33ab2efed75e"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/AiTemplatePrivacy.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/AiTemplatePrivacy.java",
+      "kind": "text",
+      "sha256": "de2950a4ecd36f22810f1df5b293c0511753cbea889cfc18a389fffc6e4cb0d4"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/AppUpdateManager.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/AppUpdateManager.java",
+      "kind": "text",
+      "sha256": "77b8b973486ce7b4a0f7024035af9cea22a717d813a2fe85ad60d95f3b291c43"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/AppUpdateManifest.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/AppUpdateManifest.java",
+      "kind": "text",
+      "sha256": "4f45b5c041abe2a1d33def904ff3a63c8b2199f4cd31a86aab2b442f427adc61"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/AppUpdateTransport.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/AppUpdateTransport.java",
+      "kind": "text",
+      "sha256": "5f859c52105d476b33269a9657e1ce06bfc878cd11fa7014b23b50bb7ec91baf"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/AssistantStore.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/AssistantStore.java",
+      "kind": "text",
+      "sha256": "5f83a48314a6762457603730ea16b92dd38289d1408968c5498304e476a064e2"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/BackendRoutes.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/BackendRoutes.java",
+      "kind": "text",
+      "sha256": "748d00ad42740f921429745fa2f3f35bfa22383adb1f0ba8c8014ee714a7a43f"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/CollectionJobWarnings.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/CollectionJobWarnings.java",
+      "kind": "text",
+      "sha256": "6f521d6b57a4014ecd94cf5982b98ef58fde5cbd28cd83b9e5ac43f4aa7b1dc8"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/CoreEngine.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/CoreEngine.java",
+      "kind": "text",
+      "sha256": "ecaf80095c7bb69722999ff93fc7fc71285f44fb52b77396518595beca9a0749"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/DeepSeekClient.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/DeepSeekClient.java",
+      "kind": "text",
+      "sha256": "7b3ccc20a54c08ad2112a6375549dba1ccdbad90a8507b673508a824159a51be"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/InteractionDiagnostics.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/InteractionDiagnostics.java",
+      "kind": "text",
+      "sha256": "50b39a94db7096e9bc424ef0ab42f63461b01143ebe28aff8c4125831274b973"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/LargeWidgetProvider.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/LargeWidgetProvider.java",
+      "kind": "text",
+      "sha256": "169078c3890ab1b5e584b95ea17fd3f2723a0069bfb7726cdadff90b99449523"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/ListWidgetProvider.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/ListWidgetProvider.java",
+      "kind": "text",
+      "sha256": "3ed4c987ebe01e0a84a1e53a100bd663e888d05756678b47a77226c165f0c19a"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/MainActivity.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/MainActivity.java",
+      "kind": "text",
+      "sha256": "f5b15475f7d18201edea474e65eee372ea0b116618b8fbd22eb39a08833c6d58"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/OnlineChangeSubscription.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineChangeSubscription.java",
+      "kind": "text",
+      "sha256": "ab346193af96688bd1588745ba9c1a0a825789dbb66d6b0b051059123ccb0a08"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/OnlineClient.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineClient.java",
+      "kind": "text",
+      "sha256": "983d8a262e374dc4fc687823f8b963b5a89954bc829920338a0ae20cd198317b"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/OnlineEndpoint.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineEndpoint.java",
+      "kind": "text",
+      "sha256": "9c6aec0f891b0db83cf32531b7cf6af60064e728cd95b3d01e4ecfb948332599"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
+      "kind": "text",
+      "sha256": "0b6d3a6699dc082fa646d695986b996383057b9c2a5b73b18491813864ea8745"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
+      "kind": "text",
+      "sha256": "870e0f1ae3a8fe4c8b6fb13b7663013413b0e967aa3a34041bc408be47dda961"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncWindow.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineSyncWindow.java",
+      "kind": "text",
+      "sha256": "3afba70f26d2db91eeec19d3df88c251cb837d1089e20436a524891ecf6def13"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncWorker.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineSyncWorker.java",
+      "kind": "text",
+      "sha256": "2d06d4dcf772765006e84c6eedf618bbc948637c2f8d44018bffa7a449cdf854"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/PairingScanActivity.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/PairingScanActivity.java",
+      "kind": "text",
+      "sha256": "6f359c32c222d281d3226d1ccbbee0d1e65ea02f2e2919834051a2cab5ab55bb"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/PickCodeApplication.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/PickCodeApplication.java",
+      "kind": "text",
+      "sha256": "5e9e8e1b651c9d5b4a1e708038abc23c1896907af1673c2360ccb3adb80e29af"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/PickupShareImage.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/PickupShareImage.java",
+      "kind": "text",
+      "sha256": "5576239b7a82ed83c4a02039ff54a100c7526790962308af1b5a26815cc3238c"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/PickupShareProvider.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/PickupShareProvider.java",
+      "kind": "text",
+      "sha256": "770a63814d1024bffd8db077c719d23d072fd0fc2247d2da8849a83bedc182fb"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/ScanScheduler.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/ScanScheduler.java",
+      "kind": "text",
+      "sha256": "9901737fb1a070f4745d883aeb96525c23fea3bbe46051e0a29d0e8de8253c39"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/ScanWindow.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/ScanWindow.java",
+      "kind": "text",
+      "sha256": "62084364b15b6e7c5467fecd141c3e8a546c8ea7180d15ddb59aaf77437a85ad"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/ScanWorker.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/ScanWorker.java",
+      "kind": "text",
+      "sha256": "34b9791cb6321b423f61bf7c99a4a9ebcaa376d975b2ca1f42fa795597e1e909"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/SecretStore.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/SecretStore.java",
+      "kind": "text",
+      "sha256": "d9af83bfdb2d9b54e179aa8f14d5bec659ed7baebb32c28f75c764c59ec8de7f"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/ShipmentRows.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/ShipmentRows.java",
+      "kind": "text",
+      "sha256": "e73973aea343317c5772fd95814ece3c651c60967130f25263225b6cd1e467d7"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/SmallWidgetProvider.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/SmallWidgetProvider.java",
+      "kind": "text",
+      "sha256": "c15baf139d691c271dfd8d6edca713bd0e1f6d1ce7ad270a6123215c9c64be8c"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/SmsAiManager.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/SmsAiManager.java",
+      "kind": "text",
+      "sha256": "f52d823e7ed55d4ff558f8767266a694d14c0619b251cfe180415d7be6aa4d19"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/SmsScanner.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/SmsScanner.java",
+      "kind": "text",
+      "sha256": "4bfb8b4a0bf537505eaad88530ad7535da8b982e691597aa2bc1f2264b93c6f2"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/TrustedOrigin.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/TrustedOrigin.java",
+      "kind": "text",
+      "sha256": "8eef6a4d16111c7f486bfcc93ca63661cd7871bf2d07b836609d7bac43854387"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/WidgetListService.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/WidgetListService.java",
+      "kind": "text",
+      "sha256": "5741ac6855285a7f31b256ff5f09afc3f05957581cea82c7a9636e13a5be8e80"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/WidgetModel.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/WidgetModel.java",
+      "kind": "text",
+      "sha256": "94a4d41f62b07364db18f702d8a9b008e7cfeff2cdc543357ba5dd5484603e8e"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/WidgetRenderer.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/WidgetRenderer.java",
+      "kind": "text",
+      "sha256": "57f8c62dbd1c28ce2119fcfe41b08f12c7dde34c07d8744e01c0ba2395f94d9e"
+    },
+    {
+      "source": "android/app/src/main/res/anim/widget_road_enter_single.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/anim/widget_road_enter_single.xml",
+      "kind": "text",
+      "sha256": "05de153b2fa901fdd480b50a4abf01a57b9bd6eb5c05017e5e105efc10781fad"
+    },
+    {
+      "source": "android/app/src/main/res/anim/widget_road_enter.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/anim/widget_road_enter.xml",
+      "kind": "text",
+      "sha256": "571892d73239eb9c8bf2a70abff43e1865cb0dac4d09638b692dbd5f2e76380a"
+    },
+    {
+      "source": "android/app/src/main/res/anim/widget_road_exit_single.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/anim/widget_road_exit_single.xml",
+      "kind": "text",
+      "sha256": "908b2a4741a2381336125af081e5b09e6d9f83e83df5e82ae5d2b534ff0674d0"
+    },
+    {
+      "source": "android/app/src/main/res/anim/widget_road_exit.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/anim/widget_road_exit.xml",
+      "kind": "text",
+      "sha256": "f2af120e00f9910f6f0ba2d930a664f588ee4c97d5b8ee50771c95e6822213c3"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/ic_app.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/ic_app.xml",
+      "kind": "text",
+      "sha256": "5c1e465c0ccd05693a1483da8a40e6ec304bf68212bdb92e0603697f52047f70"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/widget_background.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/widget_background.xml",
+      "kind": "text",
+      "sha256": "039469b743ff5dd80ad7d2bb34028c74066231211238c2f270a2299ce6a732b7"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/widget_cabinet_background.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/widget_cabinet_background.xml",
+      "kind": "text",
+      "sha256": "4b444e7342d76417de47a1c2f3d8b0a02f5b48d8260650ac446332a4786af957"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/widget_copy_icon.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/widget_copy_icon.xml",
+      "kind": "text",
+      "sha256": "f4e4f6697b5c4f34cd7f894f4fadbf4c4d397ea8c5e54b2024ce17c95932e364"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/widget_large_background.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/widget_large_background.xml",
+      "kind": "text",
+      "sha256": "039469b743ff5dd80ad7d2bb34028c74066231211238c2f270a2299ce6a732b7"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/widget_pick_background.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/widget_pick_background.xml",
+      "kind": "text",
+      "sha256": "b5f699c9a6544f2d1294cf27552c22842a779790028f24de43f145b9d2d3f98f"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/widget_platform_badge.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/widget_platform_badge.xml",
+      "kind": "text",
+      "sha256": "e2a00930e2ed930c96454d952c48b4bdffc11aa535061829ec1bdd2b870314d0"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/widget_platform_filter_active.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/widget_platform_filter_active.xml",
+      "kind": "text",
+      "sha256": "582df0bb7ec6c2136088304109a45e7559f3f835b6f3235ec297665566ae3aea"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/widget_platform_filter.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/widget_platform_filter.xml",
+      "kind": "text",
+      "sha256": "3d122ff29a4ec2c2502f1e0aa0859807b1c64af7e98e0aabe3eee49933f4e194"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/widget_refresh_icon.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/widget_refresh_icon.xml",
+      "kind": "text",
+      "sha256": "de047da3b48710156e7e1eed48bf997bb761002ae2c4b7219ecc4210d05ac747"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/widget_road_background.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/widget_road_background.xml",
+      "kind": "text",
+      "sha256": "95b6b63915911517a21789624402597529adf7fc50b9f347e3f761994da55358"
+    },
+    {
+      "source": "android/app/src/main/res/drawable/widget_single_owner_background.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/drawable/widget_single_owner_background.xml",
+      "kind": "text",
+      "sha256": "2b4144e8f89fe2d7b64a5f11a03064029a59dca3d441d494f9db188354612edc"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_large_road_flipper_single.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_large_road_flipper_single.xml",
+      "kind": "text",
+      "sha256": "18649f9e1966a7d520b55b3f006a92744a2c5501e67271b0c8461f4c126128a3"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_large_road_flipper.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_large_road_flipper.xml",
+      "kind": "text",
+      "sha256": "18649f9e1966a7d520b55b3f006a92744a2c5501e67271b0c8461f4c126128a3"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_large_road_footer.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_large_road_footer.xml",
+      "kind": "text",
+      "sha256": "07572f246a9906c1e911defed3103c9833559c8a66bde4e26eaf8c76bdb11dab"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_large_road_page.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_large_road_page.xml",
+      "kind": "text",
+      "sha256": "4793300a5ef2b06da39a959497c840007629bb6620709c1cde55c9229b644631"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_large_row.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_large_row.xml",
+      "kind": "text",
+      "sha256": "ecc7b713afd85b9f8b4ca863c6d70c5c9c6a09ac7087f33c6bf21af85c6c2786"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_large_single_row.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_large_single_row.xml",
+      "kind": "text",
+      "sha256": "759b4ca351d6466db3d790e0b05dbc3c5e5ad6871d25b03075403fd30592192f"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_large_undo.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_large_undo.xml",
+      "kind": "text",
+      "sha256": "4c009cecaf48da3b4b48c0bc4f34a57d9b89843b6e2d21db0f43b98a413a140a"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_large.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_large.xml",
+      "kind": "text",
+      "sha256": "7dcf90f682ed9273907f23b2bfc2454c25ccc32e5615e45adadc7b6b07361ada"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_receipt_row.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_receipt_row.xml",
+      "kind": "text",
+      "sha256": "41e770a53b176bc4c6af3e93f190ab52bed1949de890830e2ce344ec722f4b75"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_road_row.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_road_row.xml",
+      "kind": "text",
+      "sha256": "06442dda73cdbd9ee1e47ca0c1bd44691f3cd4ce1c4719e55c96648557ea41d4"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_row_compact.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_row_compact.xml",
+      "kind": "text",
+      "sha256": "ec33b1fc0ecb7ddf3f0ade1c8c6bf5643f81199972e0f1b88e84fcbbcb19dc8e"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_row.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_row.xml",
+      "kind": "text",
+      "sha256": "9450638891908d9afd825a2ea5a9516908bc2861a3bd04f8a3b552b648f9bfdd"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget_station_row.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget_station_row.xml",
+      "kind": "text",
+      "sha256": "669d7424f572f49d865c0e9c3ef8ab2b14e9fc2fdd9de0be02e233a2f72f64d1"
+    },
+    {
+      "source": "android/app/src/main/res/layout/widget.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/layout/widget.xml",
+      "kind": "text",
+      "sha256": "9ca93d54577112d03587de32f13aede87ee215f6da6a624d224e65642af94533"
+    },
+    {
+      "source": "android/app/src/main/res/values-v27/styles.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/values-v27/styles.xml",
+      "kind": "text",
+      "sha256": "58f85d74acd635f034e064a03dc0b0885393d86fbdd6f7a0a13646dcf0a4fdb5"
+    },
+    {
+      "source": "android/app/src/main/res/values/strings.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/values/strings.xml",
+      "kind": "text",
+      "sha256": "650424aa493d1f24bad3d0d684d3b58e9aded9e2e6a49fcb0ce8b0cd5cd1ce50"
+    },
+    {
+      "source": "android/app/src/main/res/values/styles.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/values/styles.xml",
+      "kind": "text",
+      "sha256": "49bf347ca8ac8ac56902bc88889b535c93922e690f61a3ca1885afe46b3848b3"
+    },
+    {
+      "source": "android/app/src/main/res/xml/app_update_paths.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/xml/app_update_paths.xml",
+      "kind": "text",
+      "sha256": "ab5166f9067d9c76489b6bfb0cccb1b5669f9be2b26e3bf762685ab1fcf92e79"
+    },
+    {
+      "source": "android/app/src/main/res/xml/data_extraction_rules.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/xml/data_extraction_rules.xml",
+      "kind": "text",
+      "sha256": "2823dea3b130405003d82965594b38b832dc30ba5dfb677136bdf0ce80e32b8e"
+    },
+    {
+      "source": "android/app/src/main/res/xml/network_security_config.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/xml/network_security_config.xml",
+      "kind": "text",
+      "sha256": "dea35ebed76536c24c13f74036f02dc874f944147cb3a49c2ad0550f71e3e0c7"
+    },
+    {
+      "source": "android/app/src/main/res/xml/pickup_share_paths.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/xml/pickup_share_paths.xml",
+      "kind": "text",
+      "sha256": "b31cc6dfdb1d1a41c474dcbc19fa1e5332b11c3a86db6bde9bf23af992bbcb3e"
+    },
+    {
+      "source": "android/app/src/main/res/xml/widget_large_info.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/xml/widget_large_info.xml",
+      "kind": "text",
+      "sha256": "b2cd33e72b7abc5b1d4cd3088d1aedc7d07ec0c6aa6ee90193b9d8835bdbbff1"
+    },
+    {
+      "source": "android/app/src/main/res/xml/widget_list_info.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/xml/widget_list_info.xml",
+      "kind": "text",
+      "sha256": "9e95084a76ae65bac029970052e4a47f6651bdab97456932f19a438221a6cdb3"
+    },
+    {
+      "source": "android/app/src/main/res/xml/widget_small_info.xml",
+      "target": "app-source/pickcode/android/app/src/main/res/xml/widget_small_info.xml",
+      "kind": "text",
+      "sha256": "5defeb063646d588b4f00758d528ea13356851c47435639f5b6f3a4f287f83ae"
+    },
+    {
+      "source": "android/build.gradle",
+      "target": "app-source/pickcode/android/build.gradle",
+      "kind": "text",
+      "sha256": "c3c0cf04da0fc239f391c774554d97d890018ab6e37e87cc62f6070d0c8c9909"
+    },
+    {
+      "source": "android/build.ps1",
+      "target": "app-source/pickcode/android/build.ps1",
+      "kind": "text",
+      "sha256": "7ef6ee19e73ee7ebdbaf9ee1da81ef9f3b343f5f4f18fc72440bfea59aa959dd"
+    },
+    {
+      "source": "android/gradle.properties",
+      "target": "app-source/pickcode/android/gradle.properties",
+      "kind": "text",
+      "sha256": "8097d687b525291028e82bcc3e166f04c064375747cc8556294709dd29140ada"
+    },
+    {
+      "source": "android/gradle/wrapper/gradle-wrapper.jar",
+      "target": "app-source/pickcode/android/gradle/wrapper/gradle-wrapper.jar",
+      "kind": "binary",
+      "sha256": "498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17"
+    },
+    {
+      "source": "android/gradle/wrapper/gradle-wrapper.properties",
+      "target": "app-source/pickcode/android/gradle/wrapper/gradle-wrapper.properties",
+      "kind": "text",
+      "sha256": "3d91f0932da99885c41e9dc4e85c9f9a2d3bfef4f0ad87473014dc0827a94884"
+    },
+    {
+      "source": "android/gradlew",
+      "target": "app-source/pickcode/android/gradlew",
+      "kind": "text",
+      "sha256": "a3648413b47ef77af21d5ebc36c687c7d103aaef3e17f33de7d4f080a6f300a3"
+    },
+    {
+      "source": "android/gradlew.bat",
+      "target": "app-source/pickcode/android/gradlew.bat",
+      "kind": "text",
+      "sha256": "2209f919a22528af59a2af2ad97e8d056cca18e39f7d87aa3fd549a73b180150"
+    },
+    {
+      "source": "android/install.ps1",
+      "target": "app-source/pickcode/android/install.ps1",
+      "kind": "text",
+      "sha256": "d57e33d59e67aded7018e06ebf5cdc6551446ec4ba256a095b13c72059bf5e8a"
+    },
+    {
+      "source": "android/settings.gradle",
+      "target": "app-source/pickcode/android/settings.gradle",
+      "kind": "text",
+      "sha256": "49842677e3ac3030b25afba1b6d2a744356f7b1505a257f4251655a4700a35b8"
+    },
+    {
+      "source": "App.vue",
+      "target": "app-source/pickcode/App.vue",
+      "kind": "text",
+      "sha256": "040ae1e38b63899fe82d0309d27b547348b5358c6fb3b597965ddec023fad052"
+    },
+    {
+      "source": "components/AiOptimizationPanel.vue",
+      "target": "app-source/pickcode/components/AiOptimizationPanel.vue",
+      "kind": "text",
+      "sha256": "c5e33a80a9924ca37c2791e6316a050222b7d13ff478ee568221c8d38afc876f"
+    },
+    {
+      "source": "components/AppUpdate.vue",
+      "target": "app-source/pickcode/components/AppUpdate.vue",
+      "kind": "text",
+      "sha256": "19f18d4213ce8365717dd00fdc0509d763c8674d890a3df729fd3a5ffa68f33c"
+    },
+    {
+      "source": "components/EditDialog.vue",
+      "target": "app-source/pickcode/components/EditDialog.vue",
+      "kind": "text",
+      "sha256": "f1954855315ff46cf4d36676b5537549a586038c2a04d211f1224f46aeccfb50"
+    },
+    {
+      "source": "components/LogisticsTimeline.vue",
+      "target": "app-source/pickcode/components/LogisticsTimeline.vue",
+      "kind": "text",
+      "sha256": "76165ceae355e66efdbeae97b5a8cc19f00e4110445f38b3619197ead83a68b9"
+    },
+    {
+      "source": "components/OrderOverview.vue",
+      "target": "app-source/pickcode/components/OrderOverview.vue",
+      "kind": "text",
+      "sha256": "a0491d450a86e42d154731add37e6def664482a527c609f0bc2e9b4594a63ef8"
+    },
+    {
+      "source": "components/ParcelJourney.vue",
+      "target": "app-source/pickcode/components/ParcelJourney.vue",
+      "kind": "text",
+      "sha256": "4c74edd3b4b8db61dfd97fbba1bd1cd63086ce9c1cf5fdfe6f35930450677eda"
+    },
+    {
+      "source": "components/PhoneText.vue",
+      "target": "app-source/pickcode/components/PhoneText.vue",
+      "kind": "text",
+      "sha256": "5f9576a4a7333ce8ed73099de779324ea515105b5dc119d2d7c5c725992b93b0"
+    },
+    {
+      "source": "components/PickupDetail.vue",
+      "target": "app-source/pickcode/components/PickupDetail.vue",
+      "kind": "text",
+      "sha256": "fc13617afbe9a9296c0e449d5790b3c089fb0d30fd30d38d27cc8d577ac5a6ec"
+    },
+    {
+      "source": "components/PickupShare.vue",
+      "target": "app-source/pickcode/components/PickupShare.vue",
+      "kind": "text",
+      "sha256": "ca3ab922ea7925e065afe39fabc7f8a6f2f19112739d2bbe386de6eb6e908ff0"
+    },
+    {
+      "source": "components/PickupStamp.vue",
+      "target": "app-source/pickcode/components/PickupStamp.vue",
+      "kind": "text",
+      "sha256": "65999e6d395e87a0733e9be6bc602efead5450aa3dd4102f621f8b151147c9cc"
+    },
+    {
+      "source": "components/StationChooser.vue",
+      "target": "app-source/pickcode/components/StationChooser.vue",
+      "kind": "text",
+      "sha256": "eeabebf293c001e0cbdd0469b86af8135c582783410ed1b36c527ecd593bf7f1"
+    },
+    {
+      "source": "core/load-core.mjs",
+      "target": "app-source/pickcode/core/load-core.mjs",
+      "kind": "text",
+      "sha256": "445b939d7c61302b3a0bbf9fbbef4f98bba373e41be7eb58ceec904fa26a6ebb"
+    },
+    {
+      "source": "core/package-presentation.js",
+      "target": "app-source/pickcode/core/package-presentation.js",
+      "kind": "text",
+      "sha256": "b8495261ac74112d3a45e0c423f06f7328700eabb46de68910ea187a64470bb0"
+    },
+    {
+      "source": "core/pickcode-core.js",
+      "target": "app-source/pickcode/core/pickcode-core.js",
+      "kind": "text",
+      "sha256": "b9f0527b08359a0521482ff6479a3c837f16f4ac7ddb070ca4dec304fff915d0"
+    },
+    {
+      "source": "docs/android-install.md",
+      "target": "app-source/pickcode/docs/android-install.md",
+      "kind": "text",
+      "sha256": "a10a244c5b029f6b31af23f812991ad16cc4fa2e15e0bb9c854257fdc55d7e12"
+    },
+    {
+      "source": "index.html",
+      "target": "app-source/pickcode/index.html",
+      "kind": "text",
+      "sha256": "6bd7e05067f649e5467a637bfd3d80906aa9d794deaeee116600eab083b54f97"
+    },
+    {
+      "source": "js_sdk/wa-permission/permission.js",
+      "target": "app-source/pickcode/js_sdk/wa-permission/permission.js",
+      "kind": "text",
+      "sha256": "3053684b7b43201b7b9d0a2bfdba4a288ee101bc61d7cd077036b700ce11df41"
+    },
+    {
+      "source": "LICENSE",
+      "target": "app-source/pickcode/LICENSE",
+      "kind": "text",
+      "sha256": "f0dade5c933769bfb43d75efb9517d42a0e85eb8253e8b8064376fdd58feef45"
+    },
+    {
+      "source": "main.js",
+      "target": "app-source/pickcode/main.js",
+      "kind": "text",
+      "sha256": "7f11c183c4a1de238bb7f8f14793f2c0b2451eccaece07a3f3af06ad3f71967a"
+    },
+    {
+      "source": "manifest.json",
+      "target": "app-source/pickcode/manifest.json",
+      "kind": "text",
+      "sha256": "93d459ddae9ee93b87e13fb1f3ac3f7f7e51b59ba30533ada752200ba3df7289"
+    },
+    {
+      "source": "package-lock.json",
+      "target": "app-source/pickcode/package-lock.json",
+      "kind": "text",
+      "sha256": "f3c203effc20a6b9a7d2d8c7f388f26255b84824ea60ff74265100c61505fc2b"
+    },
+    {
+      "source": "package.json",
+      "target": "app-source/pickcode/package.json",
+      "kind": "text",
+      "sha256": "232c50640c5044596319ce59702c3bdf62806d697221e4968920f42e02353bde"
+    },
+    {
+      "source": "pages.json",
+      "target": "app-source/pickcode/pages.json",
+      "kind": "text",
+      "sha256": "335039caafb514eef689a63caa09e7c8b23d957297b1af5827b0306bb8e18011"
+    },
+    {
+      "source": "pages/index/edit-code.vue",
+      "target": "app-source/pickcode/pages/index/edit-code.vue",
+      "kind": "text",
+      "sha256": "ec7a7a3917c5cfbbc66176e77f85cee75796752a886b10c5c7b6f5dc8e8b2e60"
+    },
+    {
+      "source": "pages/index/index.vue",
+      "target": "app-source/pickcode/pages/index/index.vue",
+      "kind": "text",
+      "sha256": "6d204355f66f08f085137cfbb605238be3331481b023b3b53c915eaa8819ebf7"
+    },
+    {
+      "source": "pages/my/about.vue",
+      "target": "app-source/pickcode/pages/my/about.vue",
+      "kind": "text",
+      "sha256": "f6c8ad77d06f5d5c2f4727bbb463eb7b42706c97eb60ef15606eee39cceafc0c"
+    },
+    {
+      "source": "pages/my/auto-settings.vue",
+      "target": "app-source/pickcode/pages/my/auto-settings.vue",
+      "kind": "text",
+      "sha256": "94abde0474eea7fcc07475ac8bee98a530e8265a5ef832bd67372565b8c6bf5b"
+    },
+    {
+      "source": "pages/my/changelog.vue",
+      "target": "app-source/pickcode/pages/my/changelog.vue",
+      "kind": "text",
+      "sha256": "4626858d9ba1f69227d446cc78a6c2b592a475eb487b735b625d3926c9bb724a"
+    },
+    {
+      "source": "pages/my/faq.vue",
+      "target": "app-source/pickcode/pages/my/faq.vue",
+      "kind": "text",
+      "sha256": "d2224cecf820fe8f03ab9838c95d7dfe0549231773bba638dfe763f22dad703c"
+    },
+    {
+      "source": "pages/my/ignored.vue",
+      "target": "app-source/pickcode/pages/my/ignored.vue",
+      "kind": "text",
+      "sha256": "3a4ba3a59a9ef7ca4a7c94dc7026b80673d1bffe803a3efb967618c56fd51454"
+    },
+    {
+      "source": "pages/my/index.vue",
+      "target": "app-source/pickcode/pages/my/index.vue",
+      "kind": "text",
+      "sha256": "b4f12472cccd81e275adc38eaa63b6baa544a693042f0e3cfde73940aed6d01b"
+    },
+    {
+      "source": "pages/my/logistics-rules.vue",
+      "target": "app-source/pickcode/pages/my/logistics-rules.vue",
+      "kind": "text",
+      "sha256": "27f5e015b324195e08842a414b21ca5002fa63ecbe955d07a757804120a2c20d"
+    },
+    {
+      "source": "pages/my/match-rules.vue",
+      "target": "app-source/pickcode/pages/my/match-rules.vue",
+      "kind": "text",
+      "sha256": "5f5775e3a682aae4dbd80eac0258ae0eb32b89d9ff13d5b4d4c4202c69db71aa"
+    },
+    {
+      "source": "pages/my/match-settings.vue",
+      "target": "app-source/pickcode/pages/my/match-settings.vue",
+      "kind": "text",
+      "sha256": "51e9c70c383d6a835d5430d39b6aac0f0759f68c480f9f332d3787a65f2c8017"
+    },
+    {
+      "source": "pages/my/online-accounts.vue",
+      "target": "app-source/pickcode/pages/my/online-accounts.vue",
+      "kind": "text",
+      "sha256": "1e0ec9202ed95fe66dabf953c0ba47792fbd888d82e2a4adff8580e4105d3ee9"
+    },
+    {
+      "source": "pages/packages/edit.vue",
+      "target": "app-source/pickcode/pages/packages/edit.vue",
+      "kind": "text",
+      "sha256": "b217776f236eefccf131e1a8d89122bfe648486f9efff4f018d3f99cc5dda515"
+    },
+    {
+      "source": "pages/packages/index.vue",
+      "target": "app-source/pickcode/pages/packages/index.vue",
+      "kind": "text",
+      "sha256": "75e6e68db01f72147a9a4eb06ec28c93cdb97f150309cd294c8d29e3236f16e3"
+    },
+    {
+      "source": "scripts/ai-context.mjs",
+      "target": "app-source/pickcode/scripts/ai-context.mjs",
+      "kind": "text",
+      "sha256": "5069988a2880ec1f934baa6564e18ab4fc725ca3d3ac0445f14627217be50f2f"
+    },
+    {
+      "source": "scripts/ai-evidence.mjs",
+      "target": "app-source/pickcode/scripts/ai-evidence.mjs",
+      "kind": "text",
+      "sha256": "34d8a7c63306f0e4acf34fdb908f4b66ecce28bcd1894ee3805eab937aac7203"
+    },
+    {
+      "source": "scripts/ai-server.mjs",
+      "target": "app-source/pickcode/scripts/ai-server.mjs",
+      "kind": "text",
+      "sha256": "de287eb664b5c0f26c4c276c44458e2b1e9c34af15f5c8d37c4cb937728a5556"
+    },
+    {
+      "source": "scripts/ai-state.mjs",
+      "target": "app-source/pickcode/scripts/ai-state.mjs",
+      "kind": "text",
+      "sha256": "27c37767d6ee0fd7392c31a9b69ad794b341e87b939a349d753c2d9fcf6ec383"
+    },
+    {
+      "source": "scripts/ai-status.mjs",
+      "target": "app-source/pickcode/scripts/ai-status.mjs",
+      "kind": "text",
+      "sha256": "a5f2e8ef96a52ee351e735d7d9cd1b401b54691413ca2d12d15d75d4f9a73361"
+    },
+    {
+      "source": "scripts/ai-task-store.mjs",
+      "target": "app-source/pickcode/scripts/ai-task-store.mjs",
+      "kind": "text",
+      "sha256": "53e7b125932f9e54819fc6cf758a704cca6ad9c65621bca9e771d0f73c68884e"
+    },
+    {
+      "source": "scripts/ai-task.mjs",
+      "target": "app-source/pickcode/scripts/ai-task.mjs",
+      "kind": "text",
+      "sha256": "6e6e6cf61987e1d01e2e86218d116db7bf48c6843915f92df20013884918e77b"
+    },
+    {
+      "source": "scripts/check-build-budget.mjs",
+      "target": "app-source/pickcode/scripts/check-build-budget.mjs",
+      "kind": "text",
+      "sha256": "12ba009b2dac67175f55b26127f65581400457e609a762216c1e5cbdc162a7f8"
+    },
+    {
+      "source": "scripts/check-policy.mjs",
+      "target": "app-source/pickcode/scripts/check-policy.mjs",
+      "kind": "text",
+      "sha256": "d131aa8a08d9acbf8cda7f70b36af1eea88fb72ee92a390d3d535da04e169024"
+    },
+    {
+      "source": "scripts/scan-secrets.mjs",
+      "target": "app-source/pickcode/scripts/scan-secrets.mjs",
+      "kind": "text",
+      "sha256": "06e394ad1c6d8bdbb14100af8cd53713fa1eb8391d812b6329b4a08df4063ee0"
+    },
+    {
+      "source": "scripts/sync-android.mjs",
+      "target": "app-source/pickcode/scripts/sync-android.mjs",
+      "kind": "text",
+      "sha256": "b4be6790d0b4ff9fb69ba399267804ad202dde8c855ce672d3fa4da9f650a8f2"
+    },
+    {
+      "source": "scripts/uni-build.mjs",
+      "target": "app-source/pickcode/scripts/uni-build.mjs",
+      "kind": "text",
+      "sha256": "e6ed0b0d184782c9562d405bfacfd102d658f2e2652d430e7bbfb92ddf91f513"
+    },
+    {
+      "source": "scripts/verify.mjs",
+      "target": "app-source/pickcode/scripts/verify.mjs",
+      "kind": "text",
+      "sha256": "a7265873925e40fb955561ee0a32f533a849907945f747d55978e006f78767aa"
+    },
+    {
+      "source": "server/src/logistics-contacts.js",
+      "target": "app-source/pickcode/server/src/logistics-contacts.js",
+      "kind": "text",
+      "sha256": "0e907c95a1e947f1e0a36bb1e124742490fac8b920d1b76506020c466b52c1cf"
+    },
+    {
+      "source": "server/src/logistics-rules.js",
+      "target": "app-source/pickcode/server/src/logistics-rules.js",
+      "kind": "text",
+      "sha256": "405875463fd34df27dac6b30fd523a632c2db73b5416be1e204c3ca151aca3a4"
+    },
+    {
+      "source": "services/ai-service-view.js",
+      "target": "app-source/pickcode/services/ai-service-view.js",
+      "kind": "text",
+      "sha256": "4d4b9d14a09bf09347585cc02da364cf5a437349e3ed7bab6bd14a3d52da398d"
+    },
+    {
+      "source": "services/assistant.js",
+      "target": "app-source/pickcode/services/assistant.js",
+      "kind": "text",
+      "sha256": "5f6796161cdac9104c7e2b0f8788f46c28b1ec03b3a06f4ad025e0d7a4e8a9e0"
+    },
+    {
+      "source": "services/item-patch.js",
+      "target": "app-source/pickcode/services/item-patch.js",
+      "kind": "text",
+      "sha256": "a5a9007672a4c086f968c42c7bb183e9245a82e21b5b486077e0ab207f9a0b49"
+    },
+    {
+      "source": "services/logistics-contacts.js",
+      "target": "app-source/pickcode/services/logistics-contacts.js",
+      "kind": "text",
+      "sha256": "d61bd888b4505b0abe7dee239563759915148e64fe69739866ab4104fed5133e"
+    },
+    {
+      "source": "services/notification-dismissals.js",
+      "target": "app-source/pickcode/services/notification-dismissals.js",
+      "kind": "text",
+      "sha256": "cd4f13c3155ff01e0c0fb05ad0668b52f98f1a320e4b21ad2920f1d8250186ac"
+    },
+    {
+      "source": "services/pairing-scan.js",
+      "target": "app-source/pickcode/services/pairing-scan.js",
+      "kind": "text",
+      "sha256": "b0d52bacb9e685c5d1c0dc17e2315f3a4ecc7711e6ee236da1c429b1295dd4b7"
+    },
+    {
+      "source": "services/parcel-journey.js",
+      "target": "app-source/pickcode/services/parcel-journey.js",
+      "kind": "text",
+      "sha256": "28050559c72a858839e4e8e53b8b372df74111deb71caa1a2ff50a9b90259f2e"
+    },
+    {
+      "source": "services/pickup-groups.js",
+      "target": "app-source/pickcode/services/pickup-groups.js",
+      "kind": "text",
+      "sha256": "a6a890eadd693713a89592aa6a9086be74073d901ea18bc39465720d3914311c"
+    },
+    {
+      "source": "services/pickup-matching-view.js",
+      "target": "app-source/pickcode/services/pickup-matching-view.js",
+      "kind": "text",
+      "sha256": "ddb1a1e20062c74c3cc89c53aa3b383c4e2460f23ecdec2cb8fa971e839de6f0"
+    },
+    {
+      "source": "services/pickupShare.js",
+      "target": "app-source/pickcode/services/pickupShare.js",
+      "kind": "text",
+      "sha256": "21c38d0204db1ad38d25cc6ea75393d0c9d9521ae032f17b50dcf2398b86c17c"
+    },
+    {
+      "source": "services/station-presentation.js",
+      "target": "app-source/pickcode/services/station-presentation.js",
+      "kind": "text",
+      "sha256": "04e04a2f4262af868cb599d7bd3a0cf1070af52649f2a36269376c0915ba7f3e"
+    },
+    {
+      "source": "static/config-icons/1088.png",
+      "target": "app-source/pickcode/static/config-icons/1088.png",
+      "kind": "binary",
+      "sha256": "49b962423ef024060a0f87b256c7372b3dd43e7c2c49542037c466d3509994e1"
+    },
+    {
+      "source": "static/config-icons/480.png",
+      "target": "app-source/pickcode/static/config-icons/480.png",
+      "kind": "binary",
+      "sha256": "ec512176d46f35bd916df536257f25f1f9e42c3d138b8574c010bde287856a87"
+    },
+    {
+      "source": "static/config-icons/720.png",
+      "target": "app-source/pickcode/static/config-icons/720.png",
+      "kind": "binary",
+      "sha256": "c9ed6915669569c7c37a254796fe3cc8e9c961815c8ebf7eab1495722ce6c300"
+    },
+    {
+      "source": "static/config-icons/mipmap-hdpi/ic_launcher.png",
+      "target": "app-source/pickcode/static/config-icons/mipmap-hdpi/ic_launcher.png",
+      "kind": "binary",
+      "sha256": "ddd5b9e15da243120d8ebaf7840dcee3758abee5cac9df43828813fdd7add650"
+    },
+    {
+      "source": "static/config-icons/mipmap-hdpi/ic_launcher.xml",
+      "target": "app-source/pickcode/static/config-icons/mipmap-hdpi/ic_launcher.xml",
+      "kind": "text",
+      "sha256": "9c3a7e0a6515c6e1a7ae834a9ae430311ebc3241f7b2e5e7f0460aa690709a7c"
+    },
+    {
+      "source": "static/config-icons/mipmap-mdpi/ic_launcher.png",
+      "target": "app-source/pickcode/static/config-icons/mipmap-mdpi/ic_launcher.png",
+      "kind": "binary",
+      "sha256": "dbef18e63d44e9219473daed3c7fd7e7f8b4f87aaaa050b620d57fbd30b6e73a"
+    },
+    {
+      "source": "static/config-icons/mipmap-mdpi/ic_launcher.xml",
+      "target": "app-source/pickcode/static/config-icons/mipmap-mdpi/ic_launcher.xml",
+      "kind": "text",
+      "sha256": "9c3a7e0a6515c6e1a7ae834a9ae430311ebc3241f7b2e5e7f0460aa690709a7c"
+    },
+    {
+      "source": "static/config-icons/mipmap-xhdpi/ic_launcher.png",
+      "target": "app-source/pickcode/static/config-icons/mipmap-xhdpi/ic_launcher.png",
+      "kind": "binary",
+      "sha256": "d5c7d7f38b9d9bd24a82d1e3e07fb92dcc81435d5563b1d85d4ccc04f044f245"
+    },
+    {
+      "source": "static/config-icons/mipmap-xhdpi/ic_launcher.xml",
+      "target": "app-source/pickcode/static/config-icons/mipmap-xhdpi/ic_launcher.xml",
+      "kind": "text",
+      "sha256": "9c3a7e0a6515c6e1a7ae834a9ae430311ebc3241f7b2e5e7f0460aa690709a7c"
+    },
+    {
+      "source": "static/config-icons/mipmap-xxhdpi/ic_launcher.png",
+      "target": "app-source/pickcode/static/config-icons/mipmap-xxhdpi/ic_launcher.png",
+      "kind": "binary",
+      "sha256": "12ce318953ba75959fc73627131e9ccc685551bb6b45167a5ef5e5db56974e97"
+    },
+    {
+      "source": "static/config-icons/mipmap-xxhdpi/ic_launcher.xml",
+      "target": "app-source/pickcode/static/config-icons/mipmap-xxhdpi/ic_launcher.xml",
+      "kind": "text",
+      "sha256": "9c3a7e0a6515c6e1a7ae834a9ae430311ebc3241f7b2e5e7f0460aa690709a7c"
+    },
+    {
+      "source": "static/config-icons/mipmap-xxxhdpi/ic_launcher.png",
+      "target": "app-source/pickcode/static/config-icons/mipmap-xxxhdpi/ic_launcher.png",
+      "kind": "binary",
+      "sha256": "5bb8c24fc5f76767bdd7f7471677006d59a426054baa51a969a3966f062a760a"
+    },
+    {
+      "source": "static/config-icons/mipmap-xxxhdpi/ic_launcher.xml",
+      "target": "app-source/pickcode/static/config-icons/mipmap-xxxhdpi/ic_launcher.xml",
+      "kind": "text",
+      "sha256": "9c3a7e0a6515c6e1a7ae834a9ae430311ebc3241f7b2e5e7f0460aa690709a7c"
+    },
+    {
+      "source": "static/config-icons/playstore/icon.png",
+      "target": "app-source/pickcode/static/config-icons/playstore/icon.png",
+      "kind": "binary",
+      "sha256": "46dfa1617efff0250b19ebd1039a3debc613c9c69c7aa82788b1fb8e6cc39f95"
+    },
+    {
+      "source": "static/customicons.css",
+      "target": "app-source/pickcode/static/customicons.css",
+      "kind": "text",
+      "sha256": "d02ad3c43f80f0069921debebbcde46db29b3daa7d6d721a35e8d2d1f853a854"
+    },
+    {
+      "source": "static/customicons.ttf",
+      "target": "app-source/pickcode/static/customicons.ttf",
+      "kind": "binary",
+      "sha256": "1b95f3a9886b6af5ed236c121bebae64592b14b37977c593e203aa353b916126"
+    },
+    {
+      "source": "static/images/1688.png",
+      "target": "app-source/pickcode/static/images/1688.png",
+      "kind": "binary",
+      "sha256": "f828687375a5a7259a977d4e947efd851a824e951c77ec39a07fb6401db66d83"
+    },
+    {
+      "source": "static/images/avatar.png",
+      "target": "app-source/pickcode/static/images/avatar.png",
+      "kind": "binary",
+      "sha256": "0038ca85b35b6610dfde8fefd34b3e0335206730a0400e7a3e2357ce9f500a56"
+    },
+    {
+      "source": "static/images/default-avatar.png",
+      "target": "app-source/pickcode/static/images/default-avatar.png",
+      "kind": "binary",
+      "sha256": "941bac65a97d4b90a10221d24463338ac5ce8840c46aef62742e81325bc1a54c"
+    },
+    {
+      "source": "static/images/douyin.png",
+      "target": "app-source/pickcode/static/images/douyin.png",
+      "kind": "binary",
+      "sha256": "f6e4bdafaac5f390c1072cfe74fb0ef682900f6ecc458004682b5c9f14de5d66"
+    },
+    {
+      "source": "static/images/jd.png",
+      "target": "app-source/pickcode/static/images/jd.png",
+      "kind": "binary",
+      "sha256": "b0d4b1f45adf83741b3584067e0051f00f6f3ba3117316897f6d24e1cb4526d9"
+    },
+    {
+      "source": "static/images/my-active.png",
+      "target": "app-source/pickcode/static/images/my-active.png",
+      "kind": "binary",
+      "sha256": "c35ae89b1f854bf7e0deba2eee6717ee7da95109cea90f49ab31b38da701e350"
+    },
+    {
+      "source": "static/images/my.png",
+      "target": "app-source/pickcode/static/images/my.png",
+      "kind": "binary",
+      "sha256": "4795b33be762181d3e0fe2bfbbd4cad6ec733c220e8c0dd21d559eebdccfebc9"
+    },
+    {
+      "source": "static/images/other.png",
+      "target": "app-source/pickcode/static/images/other.png",
+      "kind": "binary",
+      "sha256": "5ff6eefbd835c4e7207fd5c58d0aaefea46015a33d44bcaf98e91e361a69bed9"
+    },
+    {
+      "source": "static/images/package-active.png",
+      "target": "app-source/pickcode/static/images/package-active.png",
+      "kind": "binary",
+      "sha256": "f0ebf085e27bcdb36fc883231f72531871d25dae6a1335b8ac9c33c822a2ab92"
+    },
+    {
+      "source": "static/images/package-illustration.png",
+      "target": "app-source/pickcode/static/images/package-illustration.png",
+      "kind": "binary",
+      "sha256": "3c9184a7ed2ec646cb9446a2eea70e6e5d1a2b9d70234671813304443f5b1127"
+    },
+    {
+      "source": "static/images/package.png",
+      "target": "app-source/pickcode/static/images/package.png",
+      "kind": "binary",
+      "sha256": "6d53d86994a401b76b8a2c36732360ce4e4a43537523cfc40c3868a88f7593a9"
+    },
+    {
+      "source": "static/images/parcel-journey-car.png",
+      "target": "app-source/pickcode/static/images/parcel-journey-car.png",
+      "kind": "binary",
+      "sha256": "cd91f41233c451d368241a8b6f3c9f800f7bd6434e72447b5f0891bec2327b5c"
+    },
+    {
+      "source": "static/images/parcel-journey/route/lane-marks.png",
+      "target": "app-source/pickcode/static/images/parcel-journey/route/lane-marks.png",
+      "kind": "binary",
+      "sha256": "51a7d943c7a54ceac73d48e1efc729965fcfb446345061d00b09f7b4c62d7f8b"
+    },
+    {
+      "source": "static/images/parcel-journey/route/map.png",
+      "target": "app-source/pickcode/static/images/parcel-journey/route/map.png",
+      "kind": "binary",
+      "sha256": "938e13546a1d28bf5274d4ef89eeec73bb7db5afde49db538a6404ea1717187f"
+    },
+    {
+      "source": "static/images/parcel-journey/route/road.png",
+      "target": "app-source/pickcode/static/images/parcel-journey/route/road.png",
+      "kind": "binary",
+      "sha256": "5d4f1651afa0d3764e74ac34ee60c320aba653fd48166774fe49b0cafc0e532d"
+    },
+    {
+      "source": "static/images/parcel-journey/stations/blue.png",
+      "target": "app-source/pickcode/static/images/parcel-journey/stations/blue.png",
+      "kind": "binary",
+      "sha256": "7867ce91fa4605fde9c0859fe5901370d71b388d5c36fd962eb491adf4e9bf67"
+    },
+    {
+      "source": "static/images/parcel-journey/stations/contact-shadow.png",
+      "target": "app-source/pickcode/static/images/parcel-journey/stations/contact-shadow.png",
+      "kind": "binary",
+      "sha256": "c313fecf6db213f770a92d6e863182ca693efcded17ffde16c25e75fa2ac3e1b"
+    },
+    {
+      "source": "static/images/parcel-journey/stations/gray.png",
+      "target": "app-source/pickcode/static/images/parcel-journey/stations/gray.png",
+      "kind": "binary",
+      "sha256": "437b9e035c7a78642ca11268fe172e92d2ea6aaa3e039877d7a9a1dcf12121f8"
+    },
+    {
+      "source": "static/images/parcel-journey/stations/green.png",
+      "target": "app-source/pickcode/static/images/parcel-journey/stations/green.png",
+      "kind": "binary",
+      "sha256": "a4af6660de6001a98e23dd8d0917515df38f2f02b7c5fa9e2898c567b3faaa0b"
+    },
+    {
+      "source": "static/images/parcel-journey/vehicle/car.png",
+      "target": "app-source/pickcode/static/images/parcel-journey/vehicle/car.png",
+      "kind": "binary",
+      "sha256": "cc873ed15938d00ecc29ce68bfb2eed05076f7020b1fe135b6443d2e4e0a0f67"
+    },
+    {
+      "source": "static/images/parcel-journey/vehicle/contact-shadow.png",
+      "target": "app-source/pickcode/static/images/parcel-journey/vehicle/contact-shadow.png",
+      "kind": "binary",
+      "sha256": "617530466cafb9217bbeb2cda14973028a39e439036f41a4ca8fc5e362ec1b53"
+    },
+    {
+      "source": "static/images/parcel-journey/vehicle/empty-trailer.png",
+      "target": "app-source/pickcode/static/images/parcel-journey/vehicle/empty-trailer.png",
+      "kind": "binary",
+      "sha256": "bb5dac435b57378898f8d71c0047236e336661be8d209c464fbaeffb4fbf67a6"
+    },
+    {
+      "source": "static/images/parcel-journey/vehicle/parcel.png",
+      "target": "app-source/pickcode/static/images/parcel-journey/vehicle/parcel.png",
+      "kind": "binary",
+      "sha256": "7bcf9f3a6a41a9fa47c27773341338dca37c7a34599ef054d41bb06fe8fe6096"
+    },
+    {
+      "source": "static/images/parcel-outline.svg",
+      "target": "app-source/pickcode/static/images/parcel-outline.svg",
+      "kind": "text",
+      "sha256": "5c578e14ac665b349534068f7380e339662eeff40d1a263c2fe4f799fae57cc9"
+    },
+    {
+      "source": "static/images/pickup-active.png",
+      "target": "app-source/pickcode/static/images/pickup-active.png",
+      "kind": "binary",
+      "sha256": "1a8e1c5dc27d6320cf53c5737aadc793fefcf7908fc9d8faf94d6d2c89331e89"
+    },
+    {
+      "source": "static/images/pickup.png",
+      "target": "app-source/pickcode/static/images/pickup.png",
+      "kind": "binary",
+      "sha256": "31de75ae34f6239f3d33c799ec5e49f041ff7610d75bdf35560ddf8528c9a96a"
+    },
+    {
+      "source": "static/images/pinduoduo.png",
+      "target": "app-source/pickcode/static/images/pinduoduo.png",
+      "kind": "binary",
+      "sha256": "29f6eed1f9173a16a89ffe67a8be3f028f3acd1572b28067462925b5d03298fa"
+    },
+    {
+      "source": "static/images/tab-my-active.svg",
+      "target": "app-source/pickcode/static/images/tab-my-active.svg",
+      "kind": "text",
+      "sha256": "32ed8b6a9e9b7c896cda40935f96066063fa0a97c5d06322262f4efc78ff4914"
+    },
+    {
+      "source": "static/images/tab-my.svg",
+      "target": "app-source/pickcode/static/images/tab-my.svg",
+      "kind": "text",
+      "sha256": "131a57bdbd7be03956b60f73d5e850c86d877a17606cb063269b4c4ad1af15d3"
+    },
+    {
+      "source": "static/images/tab-package-active.svg",
+      "target": "app-source/pickcode/static/images/tab-package-active.svg",
+      "kind": "text",
+      "sha256": "c5d879d1b855f36392156a746188308d1be65d758b76b3c40972d47f58ad58b6"
+    },
+    {
+      "source": "static/images/tab-package.svg",
+      "target": "app-source/pickcode/static/images/tab-package.svg",
+      "kind": "text",
+      "sha256": "d9724fcb54f9fdc4be5a7d8655f97e8aad8e7276d934fbdcd09e0b1fa7bc54fa"
+    },
+    {
+      "source": "static/images/tab-pickup-active.svg",
+      "target": "app-source/pickcode/static/images/tab-pickup-active.svg",
+      "kind": "text",
+      "sha256": "e42b120da3f06b76b1e9604707c93e94658b61d7a5af60a2f853ba56638f60f9"
+    },
+    {
+      "source": "static/images/tab-pickup.svg",
+      "target": "app-source/pickcode/static/images/tab-pickup.svg",
+      "kind": "text",
+      "sha256": "52a370d431f48d3e670bc3fa69cee30c80d8b3841528c87db1b57e6aba171a9f"
+    },
+    {
+      "source": "static/images/taobao.png",
+      "target": "app-source/pickcode/static/images/taobao.png",
+      "kind": "binary",
+      "sha256": "21ac6a8cac29c966608b8cfabb22397603814a60d50dec76f4f2ac31b62d0007"
+    },
+    {
+      "source": "static/images/weipinhui.png",
+      "target": "app-source/pickcode/static/images/weipinhui.png",
+      "kind": "binary",
+      "sha256": "1644a7f71f53881af32915f0ed8edd6d17dffc606e4257dd9841b2c45202357b"
+    },
+    {
+      "source": "static/images/xiaohongshu.png",
+      "target": "app-source/pickcode/static/images/xiaohongshu.png",
+      "kind": "binary",
+      "sha256": "a547de0d00eee90d97050400f909f6d0b99880156fcdf68961d60d711de527da"
+    },
+    {
+      "source": "static/styles/silver-frost.scss",
+      "target": "app-source/pickcode/static/styles/silver-frost.scss",
+      "kind": "text",
+      "sha256": "823e66eebd95034539d21a5f377de93197001e5dced0b8823c173126d75f70f5"
+    },
+    {
+      "source": "static/yizhan.png",
+      "target": "app-source/pickcode/static/yizhan.png",
+      "kind": "binary",
+      "sha256": "7af4349dd8436c92255098a5afb3904f7f962fdd049ebc766f6f192af66f6c65"
+    },
+    {
+      "source": "tests/build-assets.test.mjs",
+      "target": "app-source/pickcode/tests/build-assets.test.mjs",
+      "kind": "text",
+      "sha256": "b9c85473fe14257e66023989ca189e135e9145ce6c3e58ceea182722c0938cbf"
+    },
+    {
+      "source": "tests/build-budget.test.mjs",
+      "target": "app-source/pickcode/tests/build-budget.test.mjs",
+      "kind": "text",
+      "sha256": "07803ed82602b9f30366dfa325e6551e0cc1ccf9a0d1b2d0350a744e3c4233e4"
+    },
+    {
+      "source": "uni_modules/uni-badge/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-badge/changelog.md",
+      "kind": "text",
+      "sha256": "5c50dc26d703222fc6afc65d2104e5db8cddb82549dd671e72b7df7db746db00"
+    },
+    {
+      "source": "uni_modules/uni-badge/components/uni-badge/uni-badge.vue",
+      "target": "app-source/pickcode/uni_modules/uni-badge/components/uni-badge/uni-badge.vue",
+      "kind": "text",
+      "sha256": "16af9c7f2fe039b7d0253ea18560033f0ebca40d315178e181936f31c851208f"
+    },
+    {
+      "source": "uni_modules/uni-badge/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-badge/package.json",
+      "kind": "text",
+      "sha256": "f11d3c66fe26be19b9a5b9a34481a2781a4e7817c72e4e86445eb5be35538f20"
+    },
+    {
+      "source": "uni_modules/uni-badge/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-badge/readme.md",
+      "kind": "text",
+      "sha256": "de279815f8d03db7fa7c5ddeb5e6ad72de61c9083a9e75c7c4c7a65957c51e44"
+    },
+    {
+      "source": "uni_modules/uni-breadcrumb/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-breadcrumb/changelog.md",
+      "kind": "text",
+      "sha256": "d1adde4739c3c3eedce30bd2716971adfdf01581475c72fd8a6f48b37663f8c3"
+    },
+    {
+      "source": "uni_modules/uni-breadcrumb/components/uni-breadcrumb-item/uni-breadcrumb-item.vue",
+      "target": "app-source/pickcode/uni_modules/uni-breadcrumb/components/uni-breadcrumb-item/uni-breadcrumb-item.vue",
+      "kind": "text",
+      "sha256": "155c2bf6cc939500fb786e0909a80093ad725fdb23b1e4626dc3fe0948984206"
+    },
+    {
+      "source": "uni_modules/uni-breadcrumb/components/uni-breadcrumb/uni-breadcrumb.vue",
+      "target": "app-source/pickcode/uni_modules/uni-breadcrumb/components/uni-breadcrumb/uni-breadcrumb.vue",
+      "kind": "text",
+      "sha256": "97b85a4a9cbca2ea7192846ec863c0522ded6b47255081e9ebe8af31fa00780b"
+    },
+    {
+      "source": "uni_modules/uni-breadcrumb/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-breadcrumb/package.json",
+      "kind": "text",
+      "sha256": "95025f59a22646341e3791f31ed52205ff283e83bebb682c3cdd4cf5c7174fe9"
+    },
+    {
+      "source": "uni_modules/uni-breadcrumb/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-breadcrumb/readme.md",
+      "kind": "text",
+      "sha256": "ef0ace2546b122908d717241db504aace5989b74674fdee661a1157b9c1e27a4"
+    },
+    {
+      "source": "uni_modules/uni-calendar/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-calendar/changelog.md",
+      "kind": "text",
+      "sha256": "0f4d52db8440b580be5b4d24c6603e7a96093989a51cd13d0cda9d7804340cf0"
+    },
+    {
+      "source": "uni_modules/uni-calendar/components/uni-calendar/calendar.js",
+      "target": "app-source/pickcode/uni_modules/uni-calendar/components/uni-calendar/calendar.js",
+      "kind": "text",
+      "sha256": "547c7fa3299cb4847f9f392b8fc7f5a0c943121fd66b17311ab2c8530d83633d"
+    },
+    {
+      "source": "uni_modules/uni-calendar/components/uni-calendar/i18n/en.json",
+      "target": "app-source/pickcode/uni_modules/uni-calendar/components/uni-calendar/i18n/en.json",
+      "kind": "text",
+      "sha256": "4705723067367783fd0f66b41dc039a42e008b9a410f9af36de1ed3e7ed45ecc"
+    },
+    {
+      "source": "uni_modules/uni-calendar/components/uni-calendar/i18n/index.js",
+      "target": "app-source/pickcode/uni_modules/uni-calendar/components/uni-calendar/i18n/index.js",
+      "kind": "text",
+      "sha256": "c53c6e209da2ea21ad3404518084539c2644be273990d4f00d0d47178dfb1855"
+    },
+    {
+      "source": "uni_modules/uni-calendar/components/uni-calendar/i18n/zh-Hans.json",
+      "target": "app-source/pickcode/uni_modules/uni-calendar/components/uni-calendar/i18n/zh-Hans.json",
+      "kind": "text",
+      "sha256": "1df801be42cab983823c1108d7a9f39764d3270a82e44a6a6511ed91d80c9a07"
+    },
+    {
+      "source": "uni_modules/uni-calendar/components/uni-calendar/i18n/zh-Hant.json",
+      "target": "app-source/pickcode/uni_modules/uni-calendar/components/uni-calendar/i18n/zh-Hant.json",
+      "kind": "text",
+      "sha256": "6df7249cec35187e12af05d6564a323affe7a9c03d622c3b360ac78babc77c8c"
+    },
+    {
+      "source": "uni_modules/uni-calendar/components/uni-calendar/uni-calendar-item.vue",
+      "target": "app-source/pickcode/uni_modules/uni-calendar/components/uni-calendar/uni-calendar-item.vue",
+      "kind": "text",
+      "sha256": "83e21fe033a6b160dc2b746303fadbdc28f57ee6830421ffe378b7e56ff54b61"
+    },
+    {
+      "source": "uni_modules/uni-calendar/components/uni-calendar/uni-calendar.vue",
+      "target": "app-source/pickcode/uni_modules/uni-calendar/components/uni-calendar/uni-calendar.vue",
+      "kind": "text",
+      "sha256": "487e155ad528ac852a169deeeca95170d737e32615aacef01f1553e03d843dbd"
+    },
+    {
+      "source": "uni_modules/uni-calendar/components/uni-calendar/util.js",
+      "target": "app-source/pickcode/uni_modules/uni-calendar/components/uni-calendar/util.js",
+      "kind": "text",
+      "sha256": "26df9cc2cd6aa0a6db9698305ac147f4c8e7d7f3b293daf6491c5b851e586024"
+    },
+    {
+      "source": "uni_modules/uni-calendar/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-calendar/package.json",
+      "kind": "text",
+      "sha256": "1b447cf83d9e59db1ed321fe9928bc2d66164b7d53d4abf1e7d5871c3d5ba1d3"
+    },
+    {
+      "source": "uni_modules/uni-calendar/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-calendar/readme.md",
+      "kind": "text",
+      "sha256": "339b477516575e4e11792841eb9b02aededfea6cf8500b76919d80c13a1c35e4"
+    },
+    {
+      "source": "uni_modules/uni-card/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-card/changelog.md",
+      "kind": "text",
+      "sha256": "f6b6f82670a566e1e1251b86b153aa7e9e6443f1526fbca413b7d10765379518"
+    },
+    {
+      "source": "uni_modules/uni-card/components/uni-card/uni-card.vue",
+      "target": "app-source/pickcode/uni_modules/uni-card/components/uni-card/uni-card.vue",
+      "kind": "text",
+      "sha256": "ef7ad2b4a63c92b9beddfcb53623c2077cd95276064f25bd9e4ae2f78f572cff"
+    },
+    {
+      "source": "uni_modules/uni-card/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-card/package.json",
+      "kind": "text",
+      "sha256": "775d35fc8497fb065a798a1fa3f2aa45aaad2763eccb61ed4aa25a2a99c29884"
+    },
+    {
+      "source": "uni_modules/uni-card/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-card/readme.md",
+      "kind": "text",
+      "sha256": "33c381e6a56edae800a3e1f46ab26a53bda4d16997bcef85837ba228fffeff79"
+    },
+    {
+      "source": "uni_modules/uni-collapse/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-collapse/changelog.md",
+      "kind": "text",
+      "sha256": "0a1bb1850275ce847887075901d38e0991c49c50f243fd437547cf996fbd56aa"
+    },
+    {
+      "source": "uni_modules/uni-collapse/components/uni-collapse-item/uni-collapse-item.vue",
+      "target": "app-source/pickcode/uni_modules/uni-collapse/components/uni-collapse-item/uni-collapse-item.vue",
+      "kind": "text",
+      "sha256": "15b347adf73919f4edc5c9ce12830269b0f355627272f58c23dd3a216553a0bb"
+    },
+    {
+      "source": "uni_modules/uni-collapse/components/uni-collapse/uni-collapse.vue",
+      "target": "app-source/pickcode/uni_modules/uni-collapse/components/uni-collapse/uni-collapse.vue",
+      "kind": "text",
+      "sha256": "f47364e39e86f3baa9cbbed75a986c634f8f59aa0a84f3500897101686491a57"
+    },
+    {
+      "source": "uni_modules/uni-collapse/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-collapse/package.json",
+      "kind": "text",
+      "sha256": "4d5926fea39fb0850738a444bad004cc7bced3e2f807d0433a7d199b7713324b"
+    },
+    {
+      "source": "uni_modules/uni-collapse/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-collapse/readme.md",
+      "kind": "text",
+      "sha256": "3b98020e92cf76a9126e793ce6a86b27317cfc761f70853b67ced0063463eb51"
+    },
+    {
+      "source": "uni_modules/uni-combox/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-combox/changelog.md",
+      "kind": "text",
+      "sha256": "323ea69e1d3b145206f87b6cdb2acbabf44b46efbe2c0b13c87867b4e36c454a"
+    },
+    {
+      "source": "uni_modules/uni-combox/components/uni-combox/uni-combox.vue",
+      "target": "app-source/pickcode/uni_modules/uni-combox/components/uni-combox/uni-combox.vue",
+      "kind": "text",
+      "sha256": "f8177833f382a48059ca7ef74f38595dd6f1efb5faab5593086a7c25800e6371"
+    },
+    {
+      "source": "uni_modules/uni-combox/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-combox/package.json",
+      "kind": "text",
+      "sha256": "9a0d96d50ba73f144f70a3cf86ea643b2b3693f8ca0045fc3b083da9ce2b94f2"
+    },
+    {
+      "source": "uni_modules/uni-combox/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-combox/readme.md",
+      "kind": "text",
+      "sha256": "117f3372f1ff5ba1f99a76dc0df0654b32c03bd5a8795ae5cfaa75a4cbb2b821"
+    },
+    {
+      "source": "uni_modules/uni-countdown/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-countdown/changelog.md",
+      "kind": "text",
+      "sha256": "bfc1b414cddbc05fc9f9a9300a0e5bef7aa7f74943f987fc21257daa7711c6da"
+    },
+    {
+      "source": "uni_modules/uni-countdown/components/uni-countdown/i18n/en.json",
+      "target": "app-source/pickcode/uni_modules/uni-countdown/components/uni-countdown/i18n/en.json",
+      "kind": "text",
+      "sha256": "3d2951e19b329da89b34fb2b8cb023d336e050f33061e772418748db785fef58"
+    },
+    {
+      "source": "uni_modules/uni-countdown/components/uni-countdown/i18n/index.js",
+      "target": "app-source/pickcode/uni_modules/uni-countdown/components/uni-countdown/i18n/index.js",
+      "kind": "text",
+      "sha256": "c53c6e209da2ea21ad3404518084539c2644be273990d4f00d0d47178dfb1855"
+    },
+    {
+      "source": "uni_modules/uni-countdown/components/uni-countdown/i18n/zh-Hans.json",
+      "target": "app-source/pickcode/uni_modules/uni-countdown/components/uni-countdown/i18n/zh-Hans.json",
+      "kind": "text",
+      "sha256": "b7dbfd1cf023352321cc7bc857f3c310bd0b3ef0ae961b4300691514944291aa"
+    },
+    {
+      "source": "uni_modules/uni-countdown/components/uni-countdown/i18n/zh-Hant.json",
+      "target": "app-source/pickcode/uni_modules/uni-countdown/components/uni-countdown/i18n/zh-Hant.json",
+      "kind": "text",
+      "sha256": "653c68f09c15a753dfa5b8b9c18f8739ae10735c47df547846a1b24d6bfafe6c"
+    },
+    {
+      "source": "uni_modules/uni-countdown/components/uni-countdown/uni-countdown.vue",
+      "target": "app-source/pickcode/uni_modules/uni-countdown/components/uni-countdown/uni-countdown.vue",
+      "kind": "text",
+      "sha256": "09b8bb5bb9cfcb0f3ac85d4d00db5b25e14e15634468e6693864ee6cc110f74d"
+    },
+    {
+      "source": "uni_modules/uni-countdown/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-countdown/package.json",
+      "kind": "text",
+      "sha256": "29347c7428f02f128901d351938b1fe4a0562844f4034ab0c7a3f14fdf305d03"
+    },
+    {
+      "source": "uni_modules/uni-countdown/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-countdown/readme.md",
+      "kind": "text",
+      "sha256": "895e0cf231ea94e805ccf849910dc7bbf06f86a1d6a029f12cb2583f791ea462"
+    },
+    {
+      "source": "uni_modules/uni-data-checkbox/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-data-checkbox/changelog.md",
+      "kind": "text",
+      "sha256": "54c60a35b0519b4a306cfa5da9315b4adcf07b2888775014c499295925515435"
+    },
+    {
+      "source": "uni_modules/uni-data-checkbox/components/uni-data-checkbox/uni-data-checkbox.vue",
+      "target": "app-source/pickcode/uni_modules/uni-data-checkbox/components/uni-data-checkbox/uni-data-checkbox.vue",
+      "kind": "text",
+      "sha256": "fa738b515b80e88b86a69e7ef812a56d762ddbd6d6b116c72eb4c04d0ef208c1"
+    },
+    {
+      "source": "uni_modules/uni-data-checkbox/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-data-checkbox/package.json",
+      "kind": "text",
+      "sha256": "f11777d9d20c9c27bcba07c1fac86f5312878c4287e6711f36a88cc2c26537e2"
+    },
+    {
+      "source": "uni_modules/uni-data-checkbox/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-data-checkbox/readme.md",
+      "kind": "text",
+      "sha256": "e3eb09597f274e80b5f9e24cbd742df4adc3a0b8fda2b5f67e32eb5632239c5e"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/changelog.md",
+      "kind": "text",
+      "sha256": "766935909b54797be092f4f1b6f0f578ad0c50e5b8f4ade8b9ba2db92ece10af"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/components/uni-data-picker/keypress.js",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/components/uni-data-picker/keypress.js",
+      "kind": "text",
+      "sha256": "f9db998d5f5784b363ab0a2d2ec9bc997c7b2143f67220968e3c6f7270fb033f"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/components/uni-data-picker/uni-data-picker.uvue",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/components/uni-data-picker/uni-data-picker.uvue",
+      "kind": "text",
+      "sha256": "e3a45b1120fac00145a405a9d1314ccbc08e8a2fca3919e27b8591159fc7d9de"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/components/uni-data-picker/uni-data-picker.vue",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/components/uni-data-picker/uni-data-picker.vue",
+      "kind": "text",
+      "sha256": "971e684f8dc50a399ba9c2f4bab92d2d5f9892cbfb5b9c598bc3f5e1c59990f4"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/components/uni-data-pickerview/loading.uts",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/components/uni-data-pickerview/loading.uts",
+      "kind": "text",
+      "sha256": "9a9abffcacbc502380e1799dad20ebfc63b8757b06ec9e84d4c178091970f239"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/components/uni-data-pickerview/uni-data-picker.js",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/components/uni-data-pickerview/uni-data-picker.js",
+      "kind": "text",
+      "sha256": "fb45041e0f94b6133c6e983f1a0a4fee5537672ee657d02a1460a70371c2dfa7"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/components/uni-data-pickerview/uni-data-picker.uts",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/components/uni-data-pickerview/uni-data-picker.uts",
+      "kind": "text",
+      "sha256": "365bf4f126f5d09c700f985e3a0e0a9d990512ce6a41bf0bdafab0c1f2a3af3b"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/components/uni-data-pickerview/uni-data-pickerview.css",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/components/uni-data-pickerview/uni-data-pickerview.css",
+      "kind": "text",
+      "sha256": "38c506b22a9e5f1c5ab131b4c6282428839e13a5649e26fe8c4ae20c4fcf746f"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/components/uni-data-pickerview/uni-data-pickerview.uvue",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/components/uni-data-pickerview/uni-data-pickerview.uvue",
+      "kind": "text",
+      "sha256": "3b856c48fbb3ac2f8c11fff219cf94b7ac14bdd46e4287487ddb8a98e51c8888"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/components/uni-data-pickerview/uni-data-pickerview.vue",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/components/uni-data-pickerview/uni-data-pickerview.vue",
+      "kind": "text",
+      "sha256": "94f44a166bda5e074c6ccd270765091821b1aeb260ce305c99c27c4f3f6a8fb1"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/package.json",
+      "kind": "text",
+      "sha256": "8388ece0ebf6b538fe789394f7c61b8964c2eb30cbc0c631526fc363f87f9daf"
+    },
+    {
+      "source": "uni_modules/uni-data-picker/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-data-picker/readme.md",
+      "kind": "text",
+      "sha256": "43ddadd6cebbb23a00d8dc6d7621845a9fec2e51cf41e0520e2ac56d3594b13b"
+    },
+    {
+      "source": "uni_modules/uni-data-select/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-data-select/changelog.md",
+      "kind": "text",
+      "sha256": "a9551ef1d9ea1039cf7ddb553a5b1e069f6d86094bfd652ddddcab5fcebc8ed4"
+    },
+    {
+      "source": "uni_modules/uni-data-select/components/uni-data-select/uni-data-select.vue",
+      "target": "app-source/pickcode/uni_modules/uni-data-select/components/uni-data-select/uni-data-select.vue",
+      "kind": "text",
+      "sha256": "05ba64966a1b71f8b91efdcb2ba7d6b05d10c6e9c39bee3a89985eaffd469039"
+    },
+    {
+      "source": "uni_modules/uni-data-select/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-data-select/package.json",
+      "kind": "text",
+      "sha256": "d25f28c7043654a5fc40728208ab908e154e98569c6308f0b0cfc4dc1c7c4261"
+    },
+    {
+      "source": "uni_modules/uni-data-select/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-data-select/readme.md",
+      "kind": "text",
+      "sha256": "9463e3c7d264f799c852d7a6339f1c4d0ae37678f8d7412845153d9b4afc575e"
+    },
+    {
+      "source": "uni_modules/uni-dateformat/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-dateformat/changelog.md",
+      "kind": "text",
+      "sha256": "9ebd22fe24559d6aca32ab2e9b3d18793dbf5592e3be9a581a76309dba756100"
+    },
+    {
+      "source": "uni_modules/uni-dateformat/components/uni-dateformat/date-format.js",
+      "target": "app-source/pickcode/uni_modules/uni-dateformat/components/uni-dateformat/date-format.js",
+      "kind": "text",
+      "sha256": "fec8edc3ac3c14097e13258b085a10aef41a23c066ede78edd0ea17a921b1287"
+    },
+    {
+      "source": "uni_modules/uni-dateformat/components/uni-dateformat/uni-dateformat.vue",
+      "target": "app-source/pickcode/uni_modules/uni-dateformat/components/uni-dateformat/uni-dateformat.vue",
+      "kind": "text",
+      "sha256": "b3a8aa1857eae5b0df287d8aab639a6a6dc4376f4cd535dc705ecec5343d6247"
+    },
+    {
+      "source": "uni_modules/uni-dateformat/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-dateformat/package.json",
+      "kind": "text",
+      "sha256": "aec710b23636ab7488e00beb8a8ef8c902c7df3057356a17e32fabd28ebab51f"
+    },
+    {
+      "source": "uni_modules/uni-dateformat/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-dateformat/readme.md",
+      "kind": "text",
+      "sha256": "ab0cf6490f020776ccde945e7507545a560dee7b8bd59515de9fd93eddbd1851"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/changelog.md",
+      "kind": "text",
+      "sha256": "c66d33d3c146427cfdec8c50a1ec1f58820feb0cc38ef93e8746719f5dc8fad8"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/components/uni-datetime-picker/calendar-item.vue",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/components/uni-datetime-picker/calendar-item.vue",
+      "kind": "text",
+      "sha256": "a6e38c03de19736d67c6b39080bf89e4a4d46ad0782bbbd5a9381481d8f6f097"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/components/uni-datetime-picker/calendar.vue",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/components/uni-datetime-picker/calendar.vue",
+      "kind": "text",
+      "sha256": "c5b5a543f5e5036f6a71bb2d9dd391247fcb0ebba7b26d3988c5471ffc2105c1"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/components/uni-datetime-picker/i18n/en.json",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/components/uni-datetime-picker/i18n/en.json",
+      "kind": "text",
+      "sha256": "6eba36443c1c810c38f391ace7cc84ded612f20c405857d46574e6a282cc97eb"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/components/uni-datetime-picker/i18n/index.js",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/components/uni-datetime-picker/i18n/index.js",
+      "kind": "text",
+      "sha256": "c53c6e209da2ea21ad3404518084539c2644be273990d4f00d0d47178dfb1855"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/components/uni-datetime-picker/i18n/zh-Hans.json",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/components/uni-datetime-picker/i18n/zh-Hans.json",
+      "kind": "text",
+      "sha256": "674380bcda94fe0b770d6d5951f3295f9cc4bfdbaa504352d0869882ce5d6459"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/components/uni-datetime-picker/i18n/zh-Hant.json",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/components/uni-datetime-picker/i18n/zh-Hant.json",
+      "kind": "text",
+      "sha256": "d867a67c87dbf1940327e454fb0d4f719fa52be5e16dc20c065b69aaa0527202"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/components/uni-datetime-picker/time-picker.vue",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/components/uni-datetime-picker/time-picker.vue",
+      "kind": "text",
+      "sha256": "6930ecab8e16d027f645ec60dd41eb55839f338036a1f012c617692322a2e89f"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/components/uni-datetime-picker/uni-datetime-picker.vue",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/components/uni-datetime-picker/uni-datetime-picker.vue",
+      "kind": "text",
+      "sha256": "24635f0e08a5482f23d1cea5571631db2627b460293c9c84e39b01c2bedbc859"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/components/uni-datetime-picker/util.js",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/components/uni-datetime-picker/util.js",
+      "kind": "text",
+      "sha256": "e98b7b46ea0aa91049b32240251ef3e81f984ff5f79282511939393e942c6c92"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/package.json",
+      "kind": "text",
+      "sha256": "c09d0c3219c0d35780c044c24af22565d6796aeb4f011bf145479286839444c9"
+    },
+    {
+      "source": "uni_modules/uni-datetime-picker/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-datetime-picker/readme.md",
+      "kind": "text",
+      "sha256": "466fe210e11f4fe7cafe88e65db635d14292ebc1a5a118baa2dd1f9dc2d7ab92"
+    },
+    {
+      "source": "uni_modules/uni-drawer/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-drawer/changelog.md",
+      "kind": "text",
+      "sha256": "aed5243fba0ec35f2dfeb0cf21040e6abcda4ed45115816bb13dc294d2060f77"
+    },
+    {
+      "source": "uni_modules/uni-drawer/components/uni-drawer/keypress.js",
+      "target": "app-source/pickcode/uni_modules/uni-drawer/components/uni-drawer/keypress.js",
+      "kind": "text",
+      "sha256": "a3f6dabd88f2c7411f32b448df51bc21b4101e0f0a54e9e85ac6dae82c6b4b6f"
+    },
+    {
+      "source": "uni_modules/uni-drawer/components/uni-drawer/uni-drawer.vue",
+      "target": "app-source/pickcode/uni_modules/uni-drawer/components/uni-drawer/uni-drawer.vue",
+      "kind": "text",
+      "sha256": "45db682bc3345c96fc8991a4057beba2989e9fda8f93c9461bf277a8150e8112"
+    },
+    {
+      "source": "uni_modules/uni-drawer/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-drawer/package.json",
+      "kind": "text",
+      "sha256": "566b6533cf8661e6b3627c0d9e0546c057a05fda341b67444b05f2fd5cdfb2ad"
+    },
+    {
+      "source": "uni_modules/uni-drawer/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-drawer/readme.md",
+      "kind": "text",
+      "sha256": "ecff50687ab04a26accfd86de3ddccfb6f20283d52083ec7d77edafbbf0bc32e"
+    },
+    {
+      "source": "uni_modules/uni-easyinput/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-easyinput/changelog.md",
+      "kind": "text",
+      "sha256": "f217e0213500080e440ed03accd48ee0ee98601d03d2c9dad52687faec8eaafd"
+    },
+    {
+      "source": "uni_modules/uni-easyinput/components/uni-easyinput/common.js",
+      "target": "app-source/pickcode/uni_modules/uni-easyinput/components/uni-easyinput/common.js",
+      "kind": "text",
+      "sha256": "d55e28f6ea80b861f41fb594244c14a4f30174b2ee749eefc1f245afe28320b9"
+    },
+    {
+      "source": "uni_modules/uni-easyinput/components/uni-easyinput/uni-easyinput.vue",
+      "target": "app-source/pickcode/uni_modules/uni-easyinput/components/uni-easyinput/uni-easyinput.vue",
+      "kind": "text",
+      "sha256": "a472ac8e0f67eff0a5ad5f00fbdfbcc14b43cec408d63113cdd971c5c7876a23"
+    },
+    {
+      "source": "uni_modules/uni-easyinput/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-easyinput/package.json",
+      "kind": "text",
+      "sha256": "f077a93862c3356fcdc0b73d66232ddd82250003aac005e3935f259e67b35299"
+    },
+    {
+      "source": "uni_modules/uni-easyinput/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-easyinput/readme.md",
+      "kind": "text",
+      "sha256": "c483b4d8a20d264aae39de7512dc8a00b47b5c87f080ae108c62d7cd500fc1ac"
+    },
+    {
+      "source": "uni_modules/uni-fab/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-fab/changelog.md",
+      "kind": "text",
+      "sha256": "00b9cffd6badf855b48dd54fb458370f33723c7a2a935a973d805a4c6b475ea7"
+    },
+    {
+      "source": "uni_modules/uni-fab/components/uni-fab/uni-fab.vue",
+      "target": "app-source/pickcode/uni_modules/uni-fab/components/uni-fab/uni-fab.vue",
+      "kind": "text",
+      "sha256": "ab16abaffa6cac72a56f117ddb541512326095b1ecf515a3c094c7b15f206347"
+    },
+    {
+      "source": "uni_modules/uni-fab/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-fab/package.json",
+      "kind": "text",
+      "sha256": "1ea578a27bb6863b5f5ad41559a7a896b208c3778747b8f30a94aa94e4067795"
+    },
+    {
+      "source": "uni_modules/uni-fab/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-fab/readme.md",
+      "kind": "text",
+      "sha256": "6e044bae4ada67d22a2a7c7dafeda17a2e77c513b53a8196ce837a1987523af2"
+    },
+    {
+      "source": "uni_modules/uni-fav/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-fav/changelog.md",
+      "kind": "text",
+      "sha256": "5833c746a2ecffc83cfd33164d36d12c0e1b146c0582a38d0b4b51aae7143003"
+    },
+    {
+      "source": "uni_modules/uni-fav/components/uni-fav/i18n/en.json",
+      "target": "app-source/pickcode/uni_modules/uni-fav/components/uni-fav/i18n/en.json",
+      "kind": "text",
+      "sha256": "8d4ade9c5240e42f815a4a74655d1c161f70c32851876127b3ef52e40501de32"
+    },
+    {
+      "source": "uni_modules/uni-fav/components/uni-fav/i18n/index.js",
+      "target": "app-source/pickcode/uni_modules/uni-fav/components/uni-fav/i18n/index.js",
+      "kind": "text",
+      "sha256": "c53c6e209da2ea21ad3404518084539c2644be273990d4f00d0d47178dfb1855"
+    },
+    {
+      "source": "uni_modules/uni-fav/components/uni-fav/i18n/zh-Hans.json",
+      "target": "app-source/pickcode/uni_modules/uni-fav/components/uni-fav/i18n/zh-Hans.json",
+      "kind": "text",
+      "sha256": "36b51708f7cf671beab0a912e6446f0db1fdcda8e2c3081e2566f274272088a5"
+    },
+    {
+      "source": "uni_modules/uni-fav/components/uni-fav/i18n/zh-Hant.json",
+      "target": "app-source/pickcode/uni_modules/uni-fav/components/uni-fav/i18n/zh-Hant.json",
+      "kind": "text",
+      "sha256": "36b51708f7cf671beab0a912e6446f0db1fdcda8e2c3081e2566f274272088a5"
+    },
+    {
+      "source": "uni_modules/uni-fav/components/uni-fav/uni-fav.vue",
+      "target": "app-source/pickcode/uni_modules/uni-fav/components/uni-fav/uni-fav.vue",
+      "kind": "text",
+      "sha256": "e671ab2cac007c974ad3d74ddc7a7ac335891eb3813c713edaf5eeb812b04ca0"
+    },
+    {
+      "source": "uni_modules/uni-fav/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-fav/package.json",
+      "kind": "text",
+      "sha256": "a1ba1fba460ca144642b7adfb543221001b29a956d346af5c4b4c4dfec53f026"
+    },
+    {
+      "source": "uni_modules/uni-fav/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-fav/readme.md",
+      "kind": "text",
+      "sha256": "5ccafbb4b70d9440cee8251c60baac943edb8802679bfe197c6c83efb0abcce2"
+    },
+    {
+      "source": "uni_modules/uni-file-picker/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-file-picker/changelog.md",
+      "kind": "text",
+      "sha256": "e390bbaf13162e210ef38599a33e15662e8a02fd0e7f173932bf5412b041ab82"
+    },
+    {
+      "source": "uni_modules/uni-file-picker/components/uni-file-picker/choose-and-upload-file.js",
+      "target": "app-source/pickcode/uni_modules/uni-file-picker/components/uni-file-picker/choose-and-upload-file.js",
+      "kind": "text",
+      "sha256": "67822d025bc424fe91cef05bc90c38e809dd742c53f9cdc8da1e3c82957b9a28"
+    },
+    {
+      "source": "uni_modules/uni-file-picker/components/uni-file-picker/uni-file-picker.vue",
+      "target": "app-source/pickcode/uni_modules/uni-file-picker/components/uni-file-picker/uni-file-picker.vue",
+      "kind": "text",
+      "sha256": "455a54e30157e69768100afb50068fc0f51e907729be218a20bafc7f1fa4bf3d"
+    },
+    {
+      "source": "uni_modules/uni-file-picker/components/uni-file-picker/upload-file.vue",
+      "target": "app-source/pickcode/uni_modules/uni-file-picker/components/uni-file-picker/upload-file.vue",
+      "kind": "text",
+      "sha256": "d836ed09a6014bd46a3e2b6a8429d08a51431ca5e874824facff1961decc30fb"
+    },
+    {
+      "source": "uni_modules/uni-file-picker/components/uni-file-picker/upload-image.vue",
+      "target": "app-source/pickcode/uni_modules/uni-file-picker/components/uni-file-picker/upload-image.vue",
+      "kind": "text",
+      "sha256": "4cb36ae359bbfc84d6ffe219ec1f1f3e7a20d3b80f8867fd0f569f674d633dee"
+    },
+    {
+      "source": "uni_modules/uni-file-picker/components/uni-file-picker/utils.js",
+      "target": "app-source/pickcode/uni_modules/uni-file-picker/components/uni-file-picker/utils.js",
+      "kind": "text",
+      "sha256": "0febfe7ede09d77f4dca4b05551933e6a0acfe5c07cb8201813bcf936263bdcc"
+    },
+    {
+      "source": "uni_modules/uni-file-picker/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-file-picker/package.json",
+      "kind": "text",
+      "sha256": "73fce1a4d04134652ec67e095da553c84df39256f0f928846c77c186a4405a80"
+    },
+    {
+      "source": "uni_modules/uni-file-picker/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-file-picker/readme.md",
+      "kind": "text",
+      "sha256": "eb9a5c10a9ed984d6a8624fc645a59fa6d43741a123f4e25f474dc9255c4f287"
+    },
+    {
+      "source": "uni_modules/uni-forms/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-forms/changelog.md",
+      "kind": "text",
+      "sha256": "b73a6bff08ff6c548f20db29fe6a1d0816357cb44e5a832428e7359e1d34ec63"
+    },
+    {
+      "source": "uni_modules/uni-forms/components/uni-forms-item/uni-forms-item.vue",
+      "target": "app-source/pickcode/uni_modules/uni-forms/components/uni-forms-item/uni-forms-item.vue",
+      "kind": "text",
+      "sha256": "b6bcea6a40185d875b811e9e293699df8008b05c452af5b11381d28a5e95b804"
+    },
+    {
+      "source": "uni_modules/uni-forms/components/uni-forms/uni-forms.vue",
+      "target": "app-source/pickcode/uni_modules/uni-forms/components/uni-forms/uni-forms.vue",
+      "kind": "text",
+      "sha256": "91fa293dd37c30b4cb1795a52f24cb06403091c1250d5d4928445309694e42cf"
+    },
+    {
+      "source": "uni_modules/uni-forms/components/uni-forms/utils.js",
+      "target": "app-source/pickcode/uni_modules/uni-forms/components/uni-forms/utils.js",
+      "kind": "text",
+      "sha256": "07ab1f9a2f0c17184b6d2cf5ad7eaea7968a42f521d043248b19122c8bcd1be0"
+    },
+    {
+      "source": "uni_modules/uni-forms/components/uni-forms/validate.js",
+      "target": "app-source/pickcode/uni_modules/uni-forms/components/uni-forms/validate.js",
+      "kind": "text",
+      "sha256": "1dbab394bff4e871e6f625029f7c5c0da081ee39ead807ebdf071556d914d1d6"
+    },
+    {
+      "source": "uni_modules/uni-forms/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-forms/package.json",
+      "kind": "text",
+      "sha256": "798531a949531086c2de501870ef429bd87a7d8a156b29d810d04e9aa2174024"
+    },
+    {
+      "source": "uni_modules/uni-forms/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-forms/readme.md",
+      "kind": "text",
+      "sha256": "f61b808ff08cd65a42c9dbce506ec2e1399440e3f803db08d8e902e0245f2efa"
+    },
+    {
+      "source": "uni_modules/uni-goods-nav/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-goods-nav/changelog.md",
+      "kind": "text",
+      "sha256": "d1a3cfb8e172afd216fc0d814a67fb50f8e957b90431931a4b10b1186bce22f6"
+    },
+    {
+      "source": "uni_modules/uni-goods-nav/components/uni-goods-nav/i18n/en.json",
+      "target": "app-source/pickcode/uni_modules/uni-goods-nav/components/uni-goods-nav/i18n/en.json",
+      "kind": "text",
+      "sha256": "a088c2cf8355be05c3276291686a838081ba7e568b24b547396311586fa119d5"
+    },
+    {
+      "source": "uni_modules/uni-goods-nav/components/uni-goods-nav/i18n/index.js",
+      "target": "app-source/pickcode/uni_modules/uni-goods-nav/components/uni-goods-nav/i18n/index.js",
+      "kind": "text",
+      "sha256": "c53c6e209da2ea21ad3404518084539c2644be273990d4f00d0d47178dfb1855"
+    },
+    {
+      "source": "uni_modules/uni-goods-nav/components/uni-goods-nav/i18n/zh-Hans.json",
+      "target": "app-source/pickcode/uni_modules/uni-goods-nav/components/uni-goods-nav/i18n/zh-Hans.json",
+      "kind": "text",
+      "sha256": "64bd127b675d9cad8e3d23ea9d7df3f6e8d78c2ea30ea8e0fd4a0f8ce0688177"
+    },
+    {
+      "source": "uni_modules/uni-goods-nav/components/uni-goods-nav/i18n/zh-Hant.json",
+      "target": "app-source/pickcode/uni_modules/uni-goods-nav/components/uni-goods-nav/i18n/zh-Hant.json",
+      "kind": "text",
+      "sha256": "d502eaa0e675373cd4aacc73a78af4cb9a082b848557b0e4aff65f40d858199a"
+    },
+    {
+      "source": "uni_modules/uni-goods-nav/components/uni-goods-nav/uni-goods-nav.vue",
+      "target": "app-source/pickcode/uni_modules/uni-goods-nav/components/uni-goods-nav/uni-goods-nav.vue",
+      "kind": "text",
+      "sha256": "2b3912b9850808f27fafc6a18a6c7bedacac2ab721049d95b1d169ba042e8763"
+    },
+    {
+      "source": "uni_modules/uni-goods-nav/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-goods-nav/package.json",
+      "kind": "text",
+      "sha256": "21390c0e0413a19688d41ea6c52bdfc61a807aff0ea79ed78b5b9a90f92f970b"
+    },
+    {
+      "source": "uni_modules/uni-goods-nav/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-goods-nav/readme.md",
+      "kind": "text",
+      "sha256": "4258c90619e5c12c012a6283ae0bc6ae902b9383c6b526aaa97928f471739379"
+    },
+    {
+      "source": "uni_modules/uni-grid/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-grid/changelog.md",
+      "kind": "text",
+      "sha256": "b9cae0d5344dd8ff2d8823e64c52b2d0f00e6fb1ce7d965cee3a3f2c022c053e"
+    },
+    {
+      "source": "uni_modules/uni-grid/components/uni-grid-item/uni-grid-item.vue",
+      "target": "app-source/pickcode/uni_modules/uni-grid/components/uni-grid-item/uni-grid-item.vue",
+      "kind": "text",
+      "sha256": "28ad6592e4e3fcee61ee751c320fb5d17b4188a5d13b6c290de818431c4ca088"
+    },
+    {
+      "source": "uni_modules/uni-grid/components/uni-grid/uni-grid.vue",
+      "target": "app-source/pickcode/uni_modules/uni-grid/components/uni-grid/uni-grid.vue",
+      "kind": "text",
+      "sha256": "d0ebab4e74d304159d20fda0557a33c8ce169e31637614432763b0ed87b430b0"
+    },
+    {
+      "source": "uni_modules/uni-grid/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-grid/package.json",
+      "kind": "text",
+      "sha256": "1918177eed3fb4d8df18a31b9708348ec9ec2e0cd7f33e64477cb9ab542b0ef8"
+    },
+    {
+      "source": "uni_modules/uni-grid/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-grid/readme.md",
+      "kind": "text",
+      "sha256": "57e6e1fe5d4a1d3077ad83bf469ba0f3648bc70302cfbf243a7e38f5ad66788c"
+    },
+    {
+      "source": "uni_modules/uni-group/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-group/changelog.md",
+      "kind": "text",
+      "sha256": "949ab5f3a60bceb81e10420a5f3923eaff681a6c25c09387ca7adf1d1a4c7f42"
+    },
+    {
+      "source": "uni_modules/uni-group/components/uni-group/uni-group.vue",
+      "target": "app-source/pickcode/uni_modules/uni-group/components/uni-group/uni-group.vue",
+      "kind": "text",
+      "sha256": "995419e3c9f631667eeef108fc98b39b08b7145e43bb997c774cd4bb929b01cc"
+    },
+    {
+      "source": "uni_modules/uni-group/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-group/package.json",
+      "kind": "text",
+      "sha256": "48a6f953ac4c68ad8b32dd28518436e0321022436c7b9df057a7b76bbc772489"
+    },
+    {
+      "source": "uni_modules/uni-group/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-group/readme.md",
+      "kind": "text",
+      "sha256": "97826e57067205ea25db6c512ebb70e6965444e6ab9ca24dd554993389557f48"
+    },
+    {
+      "source": "uni_modules/uni-icons/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-icons/changelog.md",
+      "kind": "text",
+      "sha256": "553ee5c0f8ca794ca315bc209e37ed0a6bbbbda183cb62b2a1188422b5fd59ea"
+    },
+    {
+      "source": "uni_modules/uni-icons/components/uni-icons/uni-icons.uvue",
+      "target": "app-source/pickcode/uni_modules/uni-icons/components/uni-icons/uni-icons.uvue",
+      "kind": "text",
+      "sha256": "796d1be0a0929de294bc6dc963f947daf46bbcee0aa053a0a538699b6da3fe27"
+    },
+    {
+      "source": "uni_modules/uni-icons/components/uni-icons/uni-icons.vue",
+      "target": "app-source/pickcode/uni_modules/uni-icons/components/uni-icons/uni-icons.vue",
+      "kind": "text",
+      "sha256": "33fe6fcf66a7092a4e1cbee18417b6dc5ce20b0e42c7d63941b7a9582d7a4340"
+    },
+    {
+      "source": "uni_modules/uni-icons/components/uni-icons/uniicons_file_vue.js",
+      "target": "app-source/pickcode/uni_modules/uni-icons/components/uni-icons/uniicons_file_vue.js",
+      "kind": "text",
+      "sha256": "7cfb01be4194fbd738d5e061b898edaa6c6e1c5f326ce2ac49bef444f3a70ee9"
+    },
+    {
+      "source": "uni_modules/uni-icons/components/uni-icons/uniicons_file.ts",
+      "target": "app-source/pickcode/uni_modules/uni-icons/components/uni-icons/uniicons_file.ts",
+      "kind": "text",
+      "sha256": "6301be82851212fc6b2d55b39c15a199e0db16c16fcf4c737693cc38f1a18734"
+    },
+    {
+      "source": "uni_modules/uni-icons/components/uni-icons/uniicons.css",
+      "target": "app-source/pickcode/uni_modules/uni-icons/components/uni-icons/uniicons.css",
+      "kind": "text",
+      "sha256": "081df624a47ac234c45e0e75c29d8751292d5f35cb9e141685fc1c44882a563a"
+    },
+    {
+      "source": "uni_modules/uni-icons/components/uni-icons/uniicons.ttf",
+      "target": "app-source/pickcode/uni_modules/uni-icons/components/uni-icons/uniicons.ttf",
+      "kind": "binary",
+      "sha256": "32e978a546182be7be788ebf4dbce57b8cc8b6f4d9da0c9d3a46a5e030bc1efc"
+    },
+    {
+      "source": "uni_modules/uni-icons/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-icons/package.json",
+      "kind": "text",
+      "sha256": "52346b30396454ca1158dd621b3332eeba3c8f45c4dbac65c78072411d1d3b9a"
+    },
+    {
+      "source": "uni_modules/uni-icons/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-icons/readme.md",
+      "kind": "text",
+      "sha256": "c5eb3c5b62156bb85c1424e41d5beee23c8a975682a925b9ce3bcc72e4ad9a8c"
+    },
+    {
+      "source": "uni_modules/uni-indexed-list/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-indexed-list/changelog.md",
+      "kind": "text",
+      "sha256": "510a21d67b0d1f88369c6bb120f8bd53ac0887a64bb873ea40062b1fe81ab40b"
+    },
+    {
+      "source": "uni_modules/uni-indexed-list/components/uni-indexed-list/uni-indexed-list-item.vue",
+      "target": "app-source/pickcode/uni_modules/uni-indexed-list/components/uni-indexed-list/uni-indexed-list-item.vue",
+      "kind": "text",
+      "sha256": "44603952fbdcc8c87222692cbce0a85206ce66887b99a7e518f3d3dc2b273aaf"
+    },
+    {
+      "source": "uni_modules/uni-indexed-list/components/uni-indexed-list/uni-indexed-list.vue",
+      "target": "app-source/pickcode/uni_modules/uni-indexed-list/components/uni-indexed-list/uni-indexed-list.vue",
+      "kind": "text",
+      "sha256": "ed47f4cf36c8a6b79e53b75b2986bd6d7e950e48785b14385f01359ffe6930ca"
+    },
+    {
+      "source": "uni_modules/uni-indexed-list/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-indexed-list/package.json",
+      "kind": "text",
+      "sha256": "2a1b417d4589ef4d5135083bd804f249fcad566d7d306666a82d6dd5097d7a86"
+    },
+    {
+      "source": "uni_modules/uni-indexed-list/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-indexed-list/readme.md",
+      "kind": "text",
+      "sha256": "34f459489b822ac1cc839ba293c31b7deb428b90459cab2bc4dff326cf0c0b88"
+    },
+    {
+      "source": "uni_modules/uni-link/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-link/changelog.md",
+      "kind": "text",
+      "sha256": "c2c657aae3eb4701ed063ebceb4cac39fdca5d49e3049e991f9ef0155280b57a"
+    },
+    {
+      "source": "uni_modules/uni-link/components/uni-link/uni-link.vue",
+      "target": "app-source/pickcode/uni_modules/uni-link/components/uni-link/uni-link.vue",
+      "kind": "text",
+      "sha256": "588843c531d18ae602484261d30efeae47bdb86a98ae0f2cd31bb7c63de2cc6f"
+    },
+    {
+      "source": "uni_modules/uni-link/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-link/package.json",
+      "kind": "text",
+      "sha256": "2680293218ebb25e89c649af3990f3f631c5c55e48cff5e6c15c539410c09b43"
+    },
+    {
+      "source": "uni_modules/uni-link/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-link/readme.md",
+      "kind": "text",
+      "sha256": "90aec696c436a5d8932a3b93a806ffbf2bc5648b70fa0823661bc0ca27207d7f"
+    },
+    {
+      "source": "uni_modules/uni-list/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-list/changelog.md",
+      "kind": "text",
+      "sha256": "3b11c525a0c3c454639ab3b7487a2398835f1b7a29f27ed0dfdcf8c313bc4742"
+    },
+    {
+      "source": "uni_modules/uni-list/components/uni-list-ad/uni-list-ad.vue",
+      "target": "app-source/pickcode/uni_modules/uni-list/components/uni-list-ad/uni-list-ad.vue",
+      "kind": "text",
+      "sha256": "5f11e2cb7753bb1d8434410981c204146a61a25ff61ad42233115db90b111bc7"
+    },
+    {
+      "source": "uni_modules/uni-list/components/uni-list-chat/uni-list-chat.scss",
+      "target": "app-source/pickcode/uni_modules/uni-list/components/uni-list-chat/uni-list-chat.scss",
+      "kind": "text",
+      "sha256": "10721015abf68a11f321c7d646f5ac8a9b25233eeee9002e40c34e1f3bfe370e"
+    },
+    {
+      "source": "uni_modules/uni-list/components/uni-list-chat/uni-list-chat.vue",
+      "target": "app-source/pickcode/uni_modules/uni-list/components/uni-list-chat/uni-list-chat.vue",
+      "kind": "text",
+      "sha256": "be5867fbf89f018cb0296a271348dd6df71f999b660da77e3a1f228b1af55571"
+    },
+    {
+      "source": "uni_modules/uni-list/components/uni-list-item/uni-list-item.vue",
+      "target": "app-source/pickcode/uni_modules/uni-list/components/uni-list-item/uni-list-item.vue",
+      "kind": "text",
+      "sha256": "778b7a965459bb38ee53d367d0291ed834f15a83a61185e32fe165ff02559f68"
+    },
+    {
+      "source": "uni_modules/uni-list/components/uni-list/uni-list.vue",
+      "target": "app-source/pickcode/uni_modules/uni-list/components/uni-list/uni-list.vue",
+      "kind": "text",
+      "sha256": "a6fdeb92fcdb31094d7e24f765f2b1e5ae636c5977e8ad5ff8fc9091ee5e2aa4"
+    },
+    {
+      "source": "uni_modules/uni-list/components/uni-list/uni-refresh.vue",
+      "target": "app-source/pickcode/uni_modules/uni-list/components/uni-list/uni-refresh.vue",
+      "kind": "text",
+      "sha256": "05372c4bcac6b9cdf57ec9cc18a8c3ac73f970865444cfc9aa233dab1cd45af5"
+    },
+    {
+      "source": "uni_modules/uni-list/components/uni-list/uni-refresh.wxs",
+      "target": "app-source/pickcode/uni_modules/uni-list/components/uni-list/uni-refresh.wxs",
+      "kind": "text",
+      "sha256": "c8aee35c7913941bef27d9e5518250129eb44ed1893482b164bba1c4045fe138"
+    },
+    {
+      "source": "uni_modules/uni-list/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-list/package.json",
+      "kind": "text",
+      "sha256": "d64e8f56dc4f50c87f266b6d30ddfa9e6f50dcce592748d79df62f6d13bd06f5"
+    },
+    {
+      "source": "uni_modules/uni-list/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-list/readme.md",
+      "kind": "text",
+      "sha256": "618aa642e026b932f37f108e6c1a573d6534dda18b47ec0949cc9998bae6a124"
+    },
+    {
+      "source": "uni_modules/uni-load-more/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-load-more/changelog.md",
+      "kind": "text",
+      "sha256": "3b5772d0452d16dd842157221aa2efda28b8e353c4067c350089f198b11e2ca8"
+    },
+    {
+      "source": "uni_modules/uni-load-more/components/uni-load-more/i18n/en.json",
+      "target": "app-source/pickcode/uni_modules/uni-load-more/components/uni-load-more/i18n/en.json",
+      "kind": "text",
+      "sha256": "84eeaf24519e9b4fef9dc5bd784a97040786b83c00ec08d583ff62335c43dc4f"
+    },
+    {
+      "source": "uni_modules/uni-load-more/components/uni-load-more/i18n/index.js",
+      "target": "app-source/pickcode/uni_modules/uni-load-more/components/uni-load-more/i18n/index.js",
+      "kind": "text",
+      "sha256": "c53c6e209da2ea21ad3404518084539c2644be273990d4f00d0d47178dfb1855"
+    },
+    {
+      "source": "uni_modules/uni-load-more/components/uni-load-more/i18n/zh-Hans.json",
+      "target": "app-source/pickcode/uni_modules/uni-load-more/components/uni-load-more/i18n/zh-Hans.json",
+      "kind": "text",
+      "sha256": "ff5a9faab152da57634b39b9468062f0524b5d3d7b3e7f251c2c14a88d7a176f"
+    },
+    {
+      "source": "uni_modules/uni-load-more/components/uni-load-more/i18n/zh-Hant.json",
+      "target": "app-source/pickcode/uni_modules/uni-load-more/components/uni-load-more/i18n/zh-Hant.json",
+      "kind": "text",
+      "sha256": "4ad0c8a0ad975f4e16714f3c9eaa7be29990332a8335e3e585c72e287bf4d26a"
+    },
+    {
+      "source": "uni_modules/uni-load-more/components/uni-load-more/uni-load-more.vue",
+      "target": "app-source/pickcode/uni_modules/uni-load-more/components/uni-load-more/uni-load-more.vue",
+      "kind": "text",
+      "sha256": "a3f55f42cc47ba90e3b7605805e934cbf15d6e7f5dbf870fa901fb3b95cfe5d3"
+    },
+    {
+      "source": "uni_modules/uni-load-more/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-load-more/package.json",
+      "kind": "text",
+      "sha256": "df280c11e2c226ce6de95640492754e2095bfdf061f87392c2741ab273bdbcba"
+    },
+    {
+      "source": "uni_modules/uni-load-more/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-load-more/readme.md",
+      "kind": "text",
+      "sha256": "b380f433b4adaab23ed142398af72804452fef972297fdfd554bdf712b559602"
+    },
+    {
+      "source": "uni_modules/uni-nav-bar/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-nav-bar/changelog.md",
+      "kind": "text",
+      "sha256": "ec53235abddd15812520385669727b59173c314e3d4d0d8d0915c09136928c84"
+    },
+    {
+      "source": "uni_modules/uni-nav-bar/components/uni-nav-bar/uni-nav-bar.vue",
+      "target": "app-source/pickcode/uni_modules/uni-nav-bar/components/uni-nav-bar/uni-nav-bar.vue",
+      "kind": "text",
+      "sha256": "cf58004e7b7e2c6036cc7850a3df568e0e62c12728bd26db0c87cd8d54538011"
+    },
+    {
+      "source": "uni_modules/uni-nav-bar/components/uni-nav-bar/uni-status-bar.vue",
+      "target": "app-source/pickcode/uni_modules/uni-nav-bar/components/uni-nav-bar/uni-status-bar.vue",
+      "kind": "text",
+      "sha256": "458966d9d0818882916d91b7ab3ebaeb502f9cb22b5a647306f7921cf101b5cc"
+    },
+    {
+      "source": "uni_modules/uni-nav-bar/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-nav-bar/package.json",
+      "kind": "text",
+      "sha256": "3ac043dcd2d3067014e83289c7ff7de2f99f9e7c448d48b19ec0677fe0119b90"
+    },
+    {
+      "source": "uni_modules/uni-nav-bar/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-nav-bar/readme.md",
+      "kind": "text",
+      "sha256": "d21e21baec422c810bea715bbc1c17269c7d092d5ac8647afb1a33cb99fcc822"
+    },
+    {
+      "source": "uni_modules/uni-notice-bar/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-notice-bar/changelog.md",
+      "kind": "text",
+      "sha256": "66b85e1aab3953341323aeae399cbf22443cf3303ffb50f20fa0c97e4510a92b"
+    },
+    {
+      "source": "uni_modules/uni-notice-bar/components/uni-notice-bar/uni-notice-bar.vue",
+      "target": "app-source/pickcode/uni_modules/uni-notice-bar/components/uni-notice-bar/uni-notice-bar.vue",
+      "kind": "text",
+      "sha256": "0f5a0cd3e2fea3b915898cfcb331e3b9f074e08ce0b8dcb29e12fbbc26e9955f"
+    },
+    {
+      "source": "uni_modules/uni-notice-bar/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-notice-bar/package.json",
+      "kind": "text",
+      "sha256": "a0f06b09d4508cec8b8d01c40778056d80be385f65b63b4b945ef5d74c17cefd"
+    },
+    {
+      "source": "uni_modules/uni-notice-bar/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-notice-bar/readme.md",
+      "kind": "text",
+      "sha256": "fe2a20817395892c47d57ce7279bdc0e95cb5b0a535b15ad4d70f181db7d7640"
+    },
+    {
+      "source": "uni_modules/uni-number-box/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-number-box/changelog.md",
+      "kind": "text",
+      "sha256": "d2d8d5a2aabdc76ca5937cd12028858b3ca86ecec279a66fb0b7a0a4bc161a7c"
+    },
+    {
+      "source": "uni_modules/uni-number-box/components/uni-number-box/uni-number-box.vue",
+      "target": "app-source/pickcode/uni_modules/uni-number-box/components/uni-number-box/uni-number-box.vue",
+      "kind": "text",
+      "sha256": "3839a0e205c1e803198fa380718a2810639a3b952f9083daa9397ded4ff2adae"
+    },
+    {
+      "source": "uni_modules/uni-number-box/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-number-box/package.json",
+      "kind": "text",
+      "sha256": "0617b28d949b2d3ce7ff27dcc3cb170ef4e9bcb9c28552edf1bdc7a5195e3e7b"
+    },
+    {
+      "source": "uni_modules/uni-number-box/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-number-box/readme.md",
+      "kind": "text",
+      "sha256": "9653901414019e03d50ecddde4fbd84314c13a0b8750da930505fcf5b47dd815"
+    },
+    {
+      "source": "uni_modules/uni-pagination/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-pagination/changelog.md",
+      "kind": "text",
+      "sha256": "352a2d6265f284d71b85bc7680d09c0e1ac31b472d3d4f4983e2bbca9c0aba16"
+    },
+    {
+      "source": "uni_modules/uni-pagination/components/uni-pagination/i18n/en.json",
+      "target": "app-source/pickcode/uni_modules/uni-pagination/components/uni-pagination/i18n/en.json",
+      "kind": "text",
+      "sha256": "4f32bf130d4c212d3cfbf486398a8a8541099a2a6237afbb719eed9789ee567c"
+    },
+    {
+      "source": "uni_modules/uni-pagination/components/uni-pagination/i18n/es.json",
+      "target": "app-source/pickcode/uni_modules/uni-pagination/components/uni-pagination/i18n/es.json",
+      "kind": "text",
+      "sha256": "fd118e3f2d00dbb72a8e5f67cebc33f2f65ad161c612f32f5162961c12ed2489"
+    },
+    {
+      "source": "uni_modules/uni-pagination/components/uni-pagination/i18n/fr.json",
+      "target": "app-source/pickcode/uni_modules/uni-pagination/components/uni-pagination/i18n/fr.json",
+      "kind": "text",
+      "sha256": "f55b1cc25b01be35b486740841b417bea743d32ee601c497eda0e0ea4810492c"
+    },
+    {
+      "source": "uni_modules/uni-pagination/components/uni-pagination/i18n/index.js",
+      "target": "app-source/pickcode/uni_modules/uni-pagination/components/uni-pagination/i18n/index.js",
+      "kind": "text",
+      "sha256": "7207780ca32ef3a2f19d024977ea2af3af8797b966e8c9096ab93dc4fb8a79fb"
+    },
+    {
+      "source": "uni_modules/uni-pagination/components/uni-pagination/i18n/zh-Hans.json",
+      "target": "app-source/pickcode/uni_modules/uni-pagination/components/uni-pagination/i18n/zh-Hans.json",
+      "kind": "text",
+      "sha256": "542ce1889b5b3688924e5c2d678d6e9fe9e37309d14428eac9b5f0c6d4714741"
+    },
+    {
+      "source": "uni_modules/uni-pagination/components/uni-pagination/i18n/zh-Hant.json",
+      "target": "app-source/pickcode/uni_modules/uni-pagination/components/uni-pagination/i18n/zh-Hant.json",
+      "kind": "text",
+      "sha256": "5206098f87839a33a1a2b5458ae0d2799859d5d2391495d738917054e339600c"
+    },
+    {
+      "source": "uni_modules/uni-pagination/components/uni-pagination/uni-pagination.vue",
+      "target": "app-source/pickcode/uni_modules/uni-pagination/components/uni-pagination/uni-pagination.vue",
+      "kind": "text",
+      "sha256": "d41530b50653a77ae49cb4246165f2a6d61c78dc904c048cf276dffe4c6d21f4"
+    },
+    {
+      "source": "uni_modules/uni-pagination/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-pagination/package.json",
+      "kind": "text",
+      "sha256": "82a91715b387d5c916b6834b584128abf47f6aa5231a9386a0e49281a56c00eb"
+    },
+    {
+      "source": "uni_modules/uni-pagination/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-pagination/readme.md",
+      "kind": "text",
+      "sha256": "475308e725a5965bb3843b0093cbe8eec699ad66c5f1fac92319f22de3318fb2"
+    },
+    {
+      "source": "uni_modules/uni-popup/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-popup/changelog.md",
+      "kind": "text",
+      "sha256": "d3a4d4b5816f21017799ff996ba50ce9cbf0c84da3bb6dc9337ecd0283b1454b"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup-dialog/keypress.js",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup-dialog/keypress.js",
+      "kind": "text",
+      "sha256": "f9db998d5f5784b363ab0a2d2ec9bc997c7b2143f67220968e3c6f7270fb033f"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup-dialog/uni-popup-dialog.vue",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup-dialog/uni-popup-dialog.vue",
+      "kind": "text",
+      "sha256": "0576ae6648f80fe58627d57e655d43f002413cb2abb42bb40ea90f9c0a0fdc99"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup-message/uni-popup-message.vue",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup-message/uni-popup-message.vue",
+      "kind": "text",
+      "sha256": "0767e0f31f49319c36bd44fda65f4c09c527ab818141193dbc3d58f9b5c5a316"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup-share/uni-popup-share.vue",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup-share/uni-popup-share.vue",
+      "kind": "text",
+      "sha256": "ffb155e6b0d5596b8ea7963d5c6dd54f0466fbffbe7205893d231a674e01fc2d"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup/i18n/en.json",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup/i18n/en.json",
+      "kind": "text",
+      "sha256": "acbe0df7896d572c865e42190af6f78675e634cebe14c3c418ff006eee08ce98"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup/i18n/index.js",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup/i18n/index.js",
+      "kind": "text",
+      "sha256": "c53c6e209da2ea21ad3404518084539c2644be273990d4f00d0d47178dfb1855"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup/i18n/zh-Hans.json",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup/i18n/zh-Hans.json",
+      "kind": "text",
+      "sha256": "fd5d8dd320548861f5dd0ff1d2225b00cc28ff3c1a1d41d612ad4127033242dc"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup/i18n/zh-Hant.json",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup/i18n/zh-Hant.json",
+      "kind": "text",
+      "sha256": "526a8410b1b50fb06293d6afefe08109cc3104811d468f106c3ec402b60f2d41"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup/keypress.js",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup/keypress.js",
+      "kind": "text",
+      "sha256": "a3f6dabd88f2c7411f32b448df51bc21b4101e0f0a54e9e85ac6dae82c6b4b6f"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup/popup.js",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup/popup.js",
+      "kind": "text",
+      "sha256": "40a52dc45b0a80f96de9d07cc070c1e22bfd152f7d7d90bdc683da157de7f7de"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup/uni-popup.uvue",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup/uni-popup.uvue",
+      "kind": "text",
+      "sha256": "3a6da811827da26e67a3eab8b62eab135b1e5219858b37a989d4f673a7a7545b"
+    },
+    {
+      "source": "uni_modules/uni-popup/components/uni-popup/uni-popup.vue",
+      "target": "app-source/pickcode/uni_modules/uni-popup/components/uni-popup/uni-popup.vue",
+      "kind": "text",
+      "sha256": "9d6aa309cb820d980ac64585a98b8ee0c738f809c4ab439bffded4f677b85cee"
+    },
+    {
+      "source": "uni_modules/uni-popup/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-popup/package.json",
+      "kind": "text",
+      "sha256": "733dbc9b17fd0b54ecb2f6bf9b8d1dcd048a71a5910ef5a87bae261d75b0018d"
+    },
+    {
+      "source": "uni_modules/uni-popup/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-popup/readme.md",
+      "kind": "text",
+      "sha256": "f455f8c22a052605e2a037059ef9214cd9583a5da34b6bbeac8ccc6a54d4bb28"
+    },
+    {
+      "source": "uni_modules/uni-rate/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-rate/changelog.md",
+      "kind": "text",
+      "sha256": "404bad55234ba4e977cf41d49c24b9a6c517e46dcefd32f9eba75cf1ae0c0d36"
+    },
+    {
+      "source": "uni_modules/uni-rate/components/uni-rate/uni-rate.vue",
+      "target": "app-source/pickcode/uni_modules/uni-rate/components/uni-rate/uni-rate.vue",
+      "kind": "text",
+      "sha256": "b6a541d75b6221585439dbb808f8c31f63b43b5c34cf62eaabba54ec44a80f2f"
+    },
+    {
+      "source": "uni_modules/uni-rate/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-rate/package.json",
+      "kind": "text",
+      "sha256": "5c91eac7e8bb1ac85bb0d7ec25087e6d61ae24941516829a4532609b9e73380e"
+    },
+    {
+      "source": "uni_modules/uni-rate/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-rate/readme.md",
+      "kind": "text",
+      "sha256": "adee3486ff20b7907eb456cbbf819e97f0746cd41f6b2301d9e13e3e5e32aae7"
+    },
+    {
+      "source": "uni_modules/uni-row/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-row/changelog.md",
+      "kind": "text",
+      "sha256": "19a3e263b230648bdd191c3d5f66bdeb8946a4924e97687d55b6b4a8046c0bd2"
+    },
+    {
+      "source": "uni_modules/uni-row/components/uni-col/uni-col.vue",
+      "target": "app-source/pickcode/uni_modules/uni-row/components/uni-col/uni-col.vue",
+      "kind": "text",
+      "sha256": "485840380ff4c2c8e36f9b24375faa0d2c1d1d8b5b439d6ccde02404a37f965a"
+    },
+    {
+      "source": "uni_modules/uni-row/components/uni-row/uni-row.vue",
+      "target": "app-source/pickcode/uni_modules/uni-row/components/uni-row/uni-row.vue",
+      "kind": "text",
+      "sha256": "9eacb3741eafc42ad8023213018653c41d42a6ee4a1cb3e2bfb11abf155ed488"
+    },
+    {
+      "source": "uni_modules/uni-row/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-row/package.json",
+      "kind": "text",
+      "sha256": "1ec2c73ee2b2e34abd9c68b6bfa97673fbd8ca7dab0b3ff5ed331f1987df8fa1"
+    },
+    {
+      "source": "uni_modules/uni-row/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-row/readme.md",
+      "kind": "text",
+      "sha256": "43facac93e9f4a31267a0dbc2076a9cbcbe322b24fdc9f5e63e57203e57c9ad5"
+    },
+    {
+      "source": "uni_modules/uni-scss/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-scss/changelog.md",
+      "kind": "text",
+      "sha256": "225da8c634ddf9bfe25edfd5671bbfbd330f001030501255f391b68493c81eda"
+    },
+    {
+      "source": "uni_modules/uni-scss/index.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/index.scss",
+      "kind": "text",
+      "sha256": "1cb49a1dfb926f5ae432f1ab3627c2414a2633182e411019e903a8935c741201"
+    },
+    {
+      "source": "uni_modules/uni-scss/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-scss/package.json",
+      "kind": "text",
+      "sha256": "38e35e2ba4b03752fa8b87af2f93ff86e3d26f994dc1285affbf6208a7e0557f"
+    },
+    {
+      "source": "uni_modules/uni-scss/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-scss/readme.md",
+      "kind": "text",
+      "sha256": "fdd0c0637840e8cb8b0816347c546a9a3d71d828d7c652aabdc4e74f1233f317"
+    },
+    {
+      "source": "uni_modules/uni-scss/styles/index.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/styles/index.scss",
+      "kind": "text",
+      "sha256": "dec21e3e9e30770a4bd4e11bab29f73fce501c94d6d62c48c3578f5c78266ad6"
+    },
+    {
+      "source": "uni_modules/uni-scss/styles/setting/_border.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/styles/setting/_border.scss",
+      "kind": "text",
+      "sha256": "c7b80772f555523ea452a72c8894a4c5568aff86033b045b5ab39a3bcd1a3723"
+    },
+    {
+      "source": "uni_modules/uni-scss/styles/setting/_color.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/styles/setting/_color.scss",
+      "kind": "text",
+      "sha256": "e9a4545f4c32b87e51a2d1b51976e3639f21bcbdcc6cc4793c1f7045ec8e71bc"
+    },
+    {
+      "source": "uni_modules/uni-scss/styles/setting/_radius.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/styles/setting/_radius.scss",
+      "kind": "text",
+      "sha256": "d0558a4eb4c6bfd7f22b246b4f4ba7c78bb2dc6861962b774db15852d7ccdb6a"
+    },
+    {
+      "source": "uni_modules/uni-scss/styles/setting/_space.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/styles/setting/_space.scss",
+      "kind": "text",
+      "sha256": "e35b268131e71b7234f91e94592448f8030f2304c8b821db9c1956bd12dd3609"
+    },
+    {
+      "source": "uni_modules/uni-scss/styles/setting/_styles.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/styles/setting/_styles.scss",
+      "kind": "text",
+      "sha256": "608dc88d9b55c625148b850b9f39fa256f6061010c2ff75a9582e9995695eeac"
+    },
+    {
+      "source": "uni_modules/uni-scss/styles/setting/_text.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/styles/setting/_text.scss",
+      "kind": "text",
+      "sha256": "06639494419c5a4b9b0feb1911f2d2604a2e1aa429bf253a20afe17de0edf0b7"
+    },
+    {
+      "source": "uni_modules/uni-scss/styles/setting/_variables.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/styles/setting/_variables.scss",
+      "kind": "text",
+      "sha256": "6a9abf138f8b818b5444faa885dabd5a10772b41aabe1f3f8bd24dbcff81c97f"
+    },
+    {
+      "source": "uni_modules/uni-scss/styles/tools/functions.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/styles/tools/functions.scss",
+      "kind": "text",
+      "sha256": "d659ee1d69b218bdef179bb5252fe7830075c2e81599192fa29bd872c5c7e775"
+    },
+    {
+      "source": "uni_modules/uni-scss/theme.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/theme.scss",
+      "kind": "text",
+      "sha256": "08625cdd98f97dc95ddde2f0e9e92443e604554ee66a1e56bbbb549d59bdeb9f"
+    },
+    {
+      "source": "uni_modules/uni-scss/variables.scss",
+      "target": "app-source/pickcode/uni_modules/uni-scss/variables.scss",
+      "kind": "text",
+      "sha256": "918ea341198c181955ded508bc42a274b0232c89a865de931fdaf0f61750e1bb"
+    },
+    {
+      "source": "uni_modules/uni-search-bar/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-search-bar/changelog.md",
+      "kind": "text",
+      "sha256": "3b20b3525c3822d99078255464ed69f5f2c63e9c6f189ee86f39c075e69d5a19"
+    },
+    {
+      "source": "uni_modules/uni-search-bar/components/uni-search-bar/i18n/en.json",
+      "target": "app-source/pickcode/uni_modules/uni-search-bar/components/uni-search-bar/i18n/en.json",
+      "kind": "text",
+      "sha256": "f6458d694aa49110fdc7a59bc7e16b6bd0f762aa077585cc39899c6de371eeea"
+    },
+    {
+      "source": "uni_modules/uni-search-bar/components/uni-search-bar/i18n/index.js",
+      "target": "app-source/pickcode/uni_modules/uni-search-bar/components/uni-search-bar/i18n/index.js",
+      "kind": "text",
+      "sha256": "c53c6e209da2ea21ad3404518084539c2644be273990d4f00d0d47178dfb1855"
+    },
+    {
+      "source": "uni_modules/uni-search-bar/components/uni-search-bar/i18n/zh-Hans.json",
+      "target": "app-source/pickcode/uni_modules/uni-search-bar/components/uni-search-bar/i18n/zh-Hans.json",
+      "kind": "text",
+      "sha256": "5cb893ee825b6477792cebd05d942535de772353b7a80912918233bc98a96955"
+    },
+    {
+      "source": "uni_modules/uni-search-bar/components/uni-search-bar/i18n/zh-Hant.json",
+      "target": "app-source/pickcode/uni_modules/uni-search-bar/components/uni-search-bar/i18n/zh-Hant.json",
+      "kind": "text",
+      "sha256": "290bd3b5442a5fcbab7c87de62dd87cf7f49d8bf307c2d00288e1aad68858aae"
+    },
+    {
+      "source": "uni_modules/uni-search-bar/components/uni-search-bar/uni-search-bar.vue",
+      "target": "app-source/pickcode/uni_modules/uni-search-bar/components/uni-search-bar/uni-search-bar.vue",
+      "kind": "text",
+      "sha256": "99c0c0c29ba0e96895cd6c643bb86a9a538f7e5eff33eedb6f83d2112db1c3d1"
+    },
+    {
+      "source": "uni_modules/uni-search-bar/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-search-bar/package.json",
+      "kind": "text",
+      "sha256": "8a8b0910229ed9d157a5992dc369af69e2100a7c07e58fc52482f0f441640d6b"
+    },
+    {
+      "source": "uni_modules/uni-search-bar/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-search-bar/readme.md",
+      "kind": "text",
+      "sha256": "414fc2485b8a966a11b8bb5f70cde1cf9121f6bcb5bc35e92cb636e3cde28d28"
+    },
+    {
+      "source": "uni_modules/uni-section/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-section/changelog.md",
+      "kind": "text",
+      "sha256": "ac09faec3f4968d739634cdf214f761a72b26b66707dacfa0f1261a12b2136d3"
+    },
+    {
+      "source": "uni_modules/uni-section/components/uni-section/uni-section.vue",
+      "target": "app-source/pickcode/uni_modules/uni-section/components/uni-section/uni-section.vue",
+      "kind": "text",
+      "sha256": "ea54762ff58a66f2289d903871a2113ff28cda9c71414b9122a7b12eafc36977"
+    },
+    {
+      "source": "uni_modules/uni-section/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-section/package.json",
+      "kind": "text",
+      "sha256": "65fe0332cb634c3e22bf945bcd2d15c228b1cda4b6398b40d7584b2336c8bb43"
+    },
+    {
+      "source": "uni_modules/uni-section/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-section/readme.md",
+      "kind": "text",
+      "sha256": "3eb488614d4050350869aadf00e011f33f18208c5556762e1a8fcba27cd57797"
+    },
+    {
+      "source": "uni_modules/uni-segmented-control/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-segmented-control/changelog.md",
+      "kind": "text",
+      "sha256": "f9bfb2ba5219cf3361077c7e2c17255bdd49b774b25eadaef2b172f47224285b"
+    },
+    {
+      "source": "uni_modules/uni-segmented-control/components/uni-segmented-control/uni-segmented-control.vue",
+      "target": "app-source/pickcode/uni_modules/uni-segmented-control/components/uni-segmented-control/uni-segmented-control.vue",
+      "kind": "text",
+      "sha256": "c1b26dcb33e3bba48a29110b5c091dba3741401ac37157282ca979da8ca8d733"
+    },
+    {
+      "source": "uni_modules/uni-segmented-control/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-segmented-control/package.json",
+      "kind": "text",
+      "sha256": "88791258d34327b179dae896163ea55cdc99e74dd50044fb4f7a14499bb6f3cb"
+    },
+    {
+      "source": "uni_modules/uni-segmented-control/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-segmented-control/readme.md",
+      "kind": "text",
+      "sha256": "b51a25dadc8fb147ccda70260061a58b204779911a325749073846bbb1ad89a7"
+    },
+    {
+      "source": "uni_modules/uni-steps/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-steps/changelog.md",
+      "kind": "text",
+      "sha256": "a64fbf435e6c34ffdd1331fb17aae48ae6c51df0884e1794138711b66961551f"
+    },
+    {
+      "source": "uni_modules/uni-steps/components/uni-steps/uni-steps.vue",
+      "target": "app-source/pickcode/uni_modules/uni-steps/components/uni-steps/uni-steps.vue",
+      "kind": "text",
+      "sha256": "c2cba5a192024ee5b56d7882594380b80841388d2a92aadea512b27d9a1c62e7"
+    },
+    {
+      "source": "uni_modules/uni-steps/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-steps/package.json",
+      "kind": "text",
+      "sha256": "dd083dff54ea6e33e2163d29c165ed9484c41974480bad0df71e834a1ff6626d"
+    },
+    {
+      "source": "uni_modules/uni-steps/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-steps/readme.md",
+      "kind": "text",
+      "sha256": "60f1fb467c0f78d3e57fdce8a889e805a4875901c1751c7b7e5a9f5148a65340"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/changelog.md",
+      "kind": "text",
+      "sha256": "e67c994673c4b4cef66fcde1b32e76403affff4e93902ce685fe11f60e6c2f85"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/components/uni-swipe-action-item/bindingx.js",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/components/uni-swipe-action-item/bindingx.js",
+      "kind": "text",
+      "sha256": "659db30382fa3db959990c421ef757f4178d1aa490a512cbf0f397db732b954f"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/components/uni-swipe-action-item/isPC.js",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/components/uni-swipe-action-item/isPC.js",
+      "kind": "text",
+      "sha256": "980db40af4cc904be1e92546619b1ac7fa31364cbfdb634b41cfa9fd3d980e81"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/components/uni-swipe-action-item/mpalipay.js",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/components/uni-swipe-action-item/mpalipay.js",
+      "kind": "text",
+      "sha256": "14d11cd4ec2f8c9da708104c846711d8f02ad31ee90c2b11f2bbe483e13eca08"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/components/uni-swipe-action-item/mpother.js",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/components/uni-swipe-action-item/mpother.js",
+      "kind": "text",
+      "sha256": "cc7b388710d51e37954e6081e3d7e9a731dca185f508643f3c612d834d061714"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/components/uni-swipe-action-item/mpwxs.js",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/components/uni-swipe-action-item/mpwxs.js",
+      "kind": "text",
+      "sha256": "91548bd1ac2c04abc8ff40d17bb3c6a6150f9c6531f53ccd245e264b1967230d"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/components/uni-swipe-action-item/render.js",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/components/uni-swipe-action-item/render.js",
+      "kind": "text",
+      "sha256": "59b5b0e23ff0c256b3226edd54ff85924ce3707354ae53f83c423e9204577eff"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/components/uni-swipe-action-item/uni-swipe-action-item.vue",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/components/uni-swipe-action-item/uni-swipe-action-item.vue",
+      "kind": "text",
+      "sha256": "c76a8052a2356c29f8ddca3a99070a1e3931ebe52bc7dc8a609f1f5a9704216f"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/components/uni-swipe-action-item/wx.wxs",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/components/uni-swipe-action-item/wx.wxs",
+      "kind": "text",
+      "sha256": "505fd6cbe93eb3d8be2b064a193d328ba408b144f41e2e0dd995fd2e9f65ca52"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/components/uni-swipe-action/uni-swipe-action.vue",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/components/uni-swipe-action/uni-swipe-action.vue",
+      "kind": "text",
+      "sha256": "de8524565d85a589862648f4f92f2dd409858b9a15eabbffbc3f182f2048b552"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/package.json",
+      "kind": "text",
+      "sha256": "6d420dc71fb684eee20eda0fe01739e6472f656c75061802695a0f98eea7ff38"
+    },
+    {
+      "source": "uni_modules/uni-swipe-action/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-swipe-action/readme.md",
+      "kind": "text",
+      "sha256": "07309520af8a15fd914ac6cff435c88882c2d4c9cc3eb91cf5f06b8afeecb868"
+    },
+    {
+      "source": "uni_modules/uni-swiper-dot/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-swiper-dot/changelog.md",
+      "kind": "text",
+      "sha256": "6668b56609c8a028f9e3d6651b26da415fb898bf2fb425ff1f388c298b0e7dc7"
+    },
+    {
+      "source": "uni_modules/uni-swiper-dot/components/uni-swiper-dot/uni-swiper-dot.vue",
+      "target": "app-source/pickcode/uni_modules/uni-swiper-dot/components/uni-swiper-dot/uni-swiper-dot.vue",
+      "kind": "text",
+      "sha256": "a38b2a68d5a93bc6e26558d6a1ee683c0adc7abc89fcbc828830d3406640909e"
+    },
+    {
+      "source": "uni_modules/uni-swiper-dot/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-swiper-dot/package.json",
+      "kind": "text",
+      "sha256": "2ddd02c2abd0138d6850e83204105a7218cdb2e6fc1716e5197bd47803a1deca"
+    },
+    {
+      "source": "uni_modules/uni-swiper-dot/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-swiper-dot/readme.md",
+      "kind": "text",
+      "sha256": "5049d9632590011696ba1568589853108b7f0249969614fb673be98c2a1e0f31"
+    },
+    {
+      "source": "uni_modules/uni-table/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-table/changelog.md",
+      "kind": "text",
+      "sha256": "c4ff11a7f9235866f2f7d461c422226ff05c2563bbe8c369b8fb3e68f471afd9"
+    },
+    {
+      "source": "uni_modules/uni-table/components/uni-table/uni-table.vue",
+      "target": "app-source/pickcode/uni_modules/uni-table/components/uni-table/uni-table.vue",
+      "kind": "text",
+      "sha256": "c0a50440960e54e6478321b5d57362d830a87dc90ea5914a48003305d48e4acf"
+    },
+    {
+      "source": "uni_modules/uni-table/components/uni-tbody/uni-tbody.vue",
+      "target": "app-source/pickcode/uni_modules/uni-table/components/uni-tbody/uni-tbody.vue",
+      "kind": "text",
+      "sha256": "4b4ae93fa22fc8c7ef50ea683e3202da4148f4613fb1ddafa1d27ce7f62f006b"
+    },
+    {
+      "source": "uni_modules/uni-table/components/uni-td/uni-td.vue",
+      "target": "app-source/pickcode/uni_modules/uni-table/components/uni-td/uni-td.vue",
+      "kind": "text",
+      "sha256": "bb269df8ac88aeefb4e3a7d728f19d8577a3e2aaf77443418b5a81d6eddbbd89"
+    },
+    {
+      "source": "uni_modules/uni-table/components/uni-th/filter-dropdown.vue",
+      "target": "app-source/pickcode/uni_modules/uni-table/components/uni-th/filter-dropdown.vue",
+      "kind": "text",
+      "sha256": "99dcd045e6c336217d225e587245c3bb4a9de4d8ac698df8c57d436e304e16f0"
+    },
+    {
+      "source": "uni_modules/uni-table/components/uni-th/uni-th.vue",
+      "target": "app-source/pickcode/uni_modules/uni-table/components/uni-th/uni-th.vue",
+      "kind": "text",
+      "sha256": "bf93e0452d4fa85a74214a71e0298d45ae572d5ab20a9f2e49bbdef98d33f9c7"
+    },
+    {
+      "source": "uni_modules/uni-table/components/uni-thead/uni-thead.vue",
+      "target": "app-source/pickcode/uni_modules/uni-table/components/uni-thead/uni-thead.vue",
+      "kind": "text",
+      "sha256": "8ab53bb9ae169881667ed61fba8c8517539f975934e670c4ed40aa7c355052af"
+    },
+    {
+      "source": "uni_modules/uni-table/components/uni-tr/table-checkbox.vue",
+      "target": "app-source/pickcode/uni_modules/uni-table/components/uni-tr/table-checkbox.vue",
+      "kind": "text",
+      "sha256": "e3a8b5bbf8c2daf6b07463a4bbd715b2c65e7b3e6987fdbb22d2a96cd7c2e761"
+    },
+    {
+      "source": "uni_modules/uni-table/components/uni-tr/uni-tr.vue",
+      "target": "app-source/pickcode/uni_modules/uni-table/components/uni-tr/uni-tr.vue",
+      "kind": "text",
+      "sha256": "5b498362839320734f5d9faa0d55289b4106a5865905a3415fc1e3cbe22e0025"
+    },
+    {
+      "source": "uni_modules/uni-table/i18n/en.json",
+      "target": "app-source/pickcode/uni_modules/uni-table/i18n/en.json",
+      "kind": "text",
+      "sha256": "ccc34bf6f834e10d77a38084118d54efd6dc8ab9a93f6abb89fd4569f8cff98f"
+    },
+    {
+      "source": "uni_modules/uni-table/i18n/es.json",
+      "target": "app-source/pickcode/uni_modules/uni-table/i18n/es.json",
+      "kind": "text",
+      "sha256": "8a26048aa261814e715d2de2efad3a0d94c0dbea19321543c8ee31c2bf1d18f6"
+    },
+    {
+      "source": "uni_modules/uni-table/i18n/fr.json",
+      "target": "app-source/pickcode/uni_modules/uni-table/i18n/fr.json",
+      "kind": "text",
+      "sha256": "3864f81c771561d304b8edef9bdf9da42467f70d2ba6205863e330bffb33e3ba"
+    },
+    {
+      "source": "uni_modules/uni-table/i18n/index.js",
+      "target": "app-source/pickcode/uni_modules/uni-table/i18n/index.js",
+      "kind": "text",
+      "sha256": "7207780ca32ef3a2f19d024977ea2af3af8797b966e8c9096ab93dc4fb8a79fb"
+    },
+    {
+      "source": "uni_modules/uni-table/i18n/zh-Hans.json",
+      "target": "app-source/pickcode/uni_modules/uni-table/i18n/zh-Hans.json",
+      "kind": "text",
+      "sha256": "3d7090eb5468c5cc97f1ec0186ce3c9d94afcf7b12a941d6a37964ba08665010"
+    },
+    {
+      "source": "uni_modules/uni-table/i18n/zh-Hant.json",
+      "target": "app-source/pickcode/uni_modules/uni-table/i18n/zh-Hant.json",
+      "kind": "text",
+      "sha256": "91997607851610d11e0ad38f3eb2b88bdeaea7cf2e453208be607f7a9dbd3272"
+    },
+    {
+      "source": "uni_modules/uni-table/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-table/package.json",
+      "kind": "text",
+      "sha256": "7e367742720a234f22b82ee7b9fdbc80e89a5b29252d549b933af3260edd508e"
+    },
+    {
+      "source": "uni_modules/uni-table/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-table/readme.md",
+      "kind": "text",
+      "sha256": "7a40dcf0ed64d39f43a829e46e8567262ba172e576e3833f4a8e873559688524"
+    },
+    {
+      "source": "uni_modules/uni-tag/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-tag/changelog.md",
+      "kind": "text",
+      "sha256": "68e2c5a7d6e206c0aab01e89095872b9b2d3c6317c6161f025034e79a40840a5"
+    },
+    {
+      "source": "uni_modules/uni-tag/components/uni-tag/uni-tag.vue",
+      "target": "app-source/pickcode/uni_modules/uni-tag/components/uni-tag/uni-tag.vue",
+      "kind": "text",
+      "sha256": "860ab44781afd07ed47e65375b8d622330cbc3cdda23fb4eb01fdd3e3ce8b6c3"
+    },
+    {
+      "source": "uni_modules/uni-tag/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-tag/package.json",
+      "kind": "text",
+      "sha256": "d3df26c1e89e2042d1f409950e474203f9aa0ae3a3e23358d043198830a7e111"
+    },
+    {
+      "source": "uni_modules/uni-tag/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-tag/readme.md",
+      "kind": "text",
+      "sha256": "ce2d3209322cac4948221935ed9265da040fea28aff738bbcde64cf95b4d3cf4"
+    },
+    {
+      "source": "uni_modules/uni-test/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-test/changelog.md",
+      "kind": "text",
+      "sha256": "26ba7476be263c50142e2234f2a1688ba3d2fca070836ba954f3f33462cce91a"
+    },
+    {
+      "source": "uni_modules/uni-test/components/uni-test/uni-test.vue",
+      "target": "app-source/pickcode/uni_modules/uni-test/components/uni-test/uni-test.vue",
+      "kind": "text",
+      "sha256": "c384867f95dfa29c9cbf5f339093cb16a147c72142395aadb8c31a3bff1fc2ae"
+    },
+    {
+      "source": "uni_modules/uni-test/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-test/package.json",
+      "kind": "text",
+      "sha256": "299ddd0517b7fb6a659b9de8d2078fff13284e0460fb66d82c6332f0bf5091af"
+    },
+    {
+      "source": "uni_modules/uni-test/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-test/readme.md",
+      "kind": "text",
+      "sha256": "93f339a082a8a2c81a598f3c630ffe9693300ba1a401813b0af24c4deede3b8f"
+    },
+    {
+      "source": "uni_modules/uni-title/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-title/changelog.md",
+      "kind": "text",
+      "sha256": "cf6675bed5355b752f453e1abcd8e125419bc6b9220a92bcb024ec7b4e1e8cd4"
+    },
+    {
+      "source": "uni_modules/uni-title/components/uni-title/uni-title.vue",
+      "target": "app-source/pickcode/uni_modules/uni-title/components/uni-title/uni-title.vue",
+      "kind": "text",
+      "sha256": "b2ad958e1c4ec2723ef51cf3f87a580261e81b82cc225adbc6876e32bd72b035"
+    },
+    {
+      "source": "uni_modules/uni-title/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-title/package.json",
+      "kind": "text",
+      "sha256": "86592be016795b15e78333e1bacc65d57ed2a392499199ba853c54de903a764a"
+    },
+    {
+      "source": "uni_modules/uni-title/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-title/readme.md",
+      "kind": "text",
+      "sha256": "e95dd3fee40eca870dae27a95d03258dca40b541783f536c6dfa17504eacfc4b"
+    },
+    {
+      "source": "uni_modules/uni-tooltip/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-tooltip/changelog.md",
+      "kind": "text",
+      "sha256": "6412d4dac66735ca442041563ade07b4be556ff25486dbe65feaf92df5b1cdf6"
+    },
+    {
+      "source": "uni_modules/uni-tooltip/components/uni-tooltip/uni-tooltip.vue",
+      "target": "app-source/pickcode/uni_modules/uni-tooltip/components/uni-tooltip/uni-tooltip.vue",
+      "kind": "text",
+      "sha256": "2734f74ce95b1a036ada1aea4fa0cbf3bb4ed3495d7ef4acc214bf697814e9a9"
+    },
+    {
+      "source": "uni_modules/uni-tooltip/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-tooltip/package.json",
+      "kind": "text",
+      "sha256": "7b4f4c42360e58a7778d7d2282fc8841f3e057e3bc7e84cde406c9656864470f"
+    },
+    {
+      "source": "uni_modules/uni-tooltip/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-tooltip/readme.md",
+      "kind": "text",
+      "sha256": "482b14c84791a00291ec9d423c857490e72ddddc78093078f29cb2cd4a2b4eaa"
+    },
+    {
+      "source": "uni_modules/uni-transition/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-transition/changelog.md",
+      "kind": "text",
+      "sha256": "d2367590318f968dae20a5d29134d7f3422c2dbfbcd090e12dafd08cb5363c76"
+    },
+    {
+      "source": "uni_modules/uni-transition/components/uni-transition/createAnimation.js",
+      "target": "app-source/pickcode/uni_modules/uni-transition/components/uni-transition/createAnimation.js",
+      "kind": "text",
+      "sha256": "8a5f1d17c02f85aa554b8988f2ce6708aa62b71b04b6ced877f1fc47a51349fc"
+    },
+    {
+      "source": "uni_modules/uni-transition/components/uni-transition/uni-transition.vue",
+      "target": "app-source/pickcode/uni_modules/uni-transition/components/uni-transition/uni-transition.vue",
+      "kind": "text",
+      "sha256": "3d2bdf1494be6659c88e7ab2a3a6a0ba705b4d7198a19d4af1824b696a037f52"
+    },
+    {
+      "source": "uni_modules/uni-transition/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-transition/package.json",
+      "kind": "text",
+      "sha256": "de43a700b2e0929fa94b5abf27865a6763b467f3657358ba6757c28e079acd87"
+    },
+    {
+      "source": "uni_modules/uni-transition/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-transition/readme.md",
+      "kind": "text",
+      "sha256": "695c56406bed4b86cab00473719d05b534f7ec4779ba1725b759094163f8ec0b"
+    },
+    {
+      "source": "uni_modules/uni-ui/changelog.md",
+      "target": "app-source/pickcode/uni_modules/uni-ui/changelog.md",
+      "kind": "text",
+      "sha256": "31e7f357eebd38291da000c33e78a1c007061b4e791f4b1aba6cee4d8e23daa2"
+    },
+    {
+      "source": "uni_modules/uni-ui/components/uni-ui/uni-ui.vue",
+      "target": "app-source/pickcode/uni_modules/uni-ui/components/uni-ui/uni-ui.vue",
+      "kind": "text",
+      "sha256": "5f47a3060f13f9328e361d613d637c6d6699bde8bd00958100334e7b6b8eee73"
+    },
+    {
+      "source": "uni_modules/uni-ui/package.json",
+      "target": "app-source/pickcode/uni_modules/uni-ui/package.json",
+      "kind": "text",
+      "sha256": "af88b12abb531d605351b0c56a3cd743ee53a4964dc914fa36bd551ea6de6292"
+    },
+    {
+      "source": "uni_modules/uni-ui/readme.md",
+      "target": "app-source/pickcode/uni_modules/uni-ui/readme.md",
+      "kind": "text",
+      "sha256": "0693831564d1a0f704c96e4a71d251dd7b0266fa99136cca0d3bc24482bb0183"
+    },
+    {
+      "source": "uni.scss",
+      "target": "app-source/pickcode/uni.scss",
+      "kind": "text",
+      "sha256": "46567771c4f978367ad67ca6dd265221dbd641b066b8fbff794bdfea06a70209"
+    },
+    {
+      "source": "utils/index.js",
+      "target": "app-source/pickcode/utils/index.js",
+      "kind": "text",
+      "sha256": "17d12b61c3c183117dd434321a72e480f24dd0f1f5706db90a9830da3b9f79c8"
+    },
+    {
+      "source": "verification.config.json",
+      "target": "app-source/pickcode/verification.config.json",
+      "kind": "text",
+      "sha256": "79d0ecdc47c94818adbd812c60008f3efc917ff642b804bc91263121fdc893dd"
+    },
+    {
+      "source": "vite.config.js",
+      "target": "app-source/pickcode/vite.config.js",
+      "kind": "text",
+      "sha256": "dcbf152c5203ae3d71477fa985344475f4a131d6c725931c7ea4c044060da4d5"
+    },
     {
       "source": "cookie-extension/background.mjs",
       "target": "cookie-extension/background.mjs",
@@ -78,7 +3263,7 @@
       "source": "docs/shared-sources.md",
       "target": "docs/shared-sources.md",
       "kind": "text",
-      "sha256": "0c91a5c6716d0a60e45871c029259586d30da4346906e37103fda2734c915075"
+      "sha256": "02799f87efcba4a3528152dfe69c8fde1e04f83deb8aaf2be9930000a94450cf"
     },
     {
       "source": "server/scripts/release-docs.mjs",
@@ -90,7 +3275,7 @@
       "source": "scripts/sync-shared.mjs",
       "target": "scripts/sync-shared.mjs",
       "kind": "text",
-      "sha256": "8ff85c8357766a3950b2b29d0602e034f6d2e23ab9e0eceb207670eec7947626"
+      "sha256": "b8f45c4d7577555cd7e6fe79758344ca4146e9665483b6e133fce73140216d65"
     },
     {
       "source": "server/src/logistics-rules.js",

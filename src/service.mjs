@@ -19,6 +19,9 @@ import { createRecognitionApi } from './recognition-api.mjs';
 import { DiagnosticAccess } from './diagnostic-access.mjs';
 import { createDiagnosticApi } from './diagnostic-api.mjs';
 import { clientSnapshot, shipmentDetails } from './client-snapshot.mjs';
+import { ShipmentDeltas } from './shipment-delta.mjs';
+import { DeviceChanges } from './device-changes.mjs';
+import { quietUntil } from './collection-schedule.mjs';
 import { stationKey } from './station-text.mjs';
 import { PickupCompletionAi } from './pickup-completion-ai.mjs';
 import { serverVersion } from './version.mjs';
@@ -59,8 +62,8 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
   store.getStationRules = () => stations.stationRules();
   const matchingFeedback = new MatchingFeedbackStore({ store, stations, now });
   let jobs, recognitionAi;
-  const recognition = new RecognitionWorkflow({ store, now, automaticEvents: scheduler,
-    requestOrder: (accountId, orderId) => jobs.request(accountId, orderId), analyze: task => recognitionAi.analyze(task),
+  const recognition = new RecognitionWorkflow({ store, now, automaticEvents: scheduler, collectionResumeAt: quietUntil,
+    requestOrder: (accountId, orderId) => jobs.request(accountId, orderId, { automatic: true }), analyze: task => recognitionAi.analyze(task),
     refreshAnalysis: task => recognitionAi?.refresh(task),
     authorizeReport: task => {
       const owner = store.devices().find(device => device.id === task.deviceId && !device.revokedAt);
@@ -126,8 +129,24 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
     return current;
   };
   const requestSync = id => jobs.request(id).done;
+  const deltas = new ShipmentDeltas();
+  const readSnapshot = (current, requested = []) => {
+    const rules = stations.stationRules(), logistics = logisticsRules.read();
+    const filter = requested.length ? requested : undefined;
+    const additional = { stationRulesVersion: rules.revision, stationRules: rules.stations, matchingFeedback: matchingFeedback.summary(current),
+      recognitionIssues: recognitionApi.issues(current, requested),
+      serverLogisticsRulesVersion: logistics.revision,
+      serverLogisticsRules: logistics.rules.map(({ id, name, enabled, kind, starts, end, keywords, origin }) =>
+        ({ id, name, enabled, kind, starts, end, keywords, origin })),
+      ...jobs.snapshot(current, filter) };
+    const snapshot = Object.assign(store.snapshot(current, filter, Buffer.byteLength(JSON.stringify(additional), 'utf8')), additional);
+    snapshot.capabilities = [...new Set([...(snapshot.capabilities || []), 'station_rule_receipts_v1', 'recognition_workflow_v1'])];
+    return snapshot;
+  };
+  const changes = new DeviceChanges({ now, devices: () => store.devices(), version: current => clientSnapshot(readSnapshot(current)).dataVersion });
   const cookieSync = createCookieSyncHandler({ store, jobs, configuration, now, rate, fixture, bodyOf, send, admin });
   const timer = scheduler ? setInterval(() => {
+    changes.runDue();
     jobs.runDue();
     recognition.runDue();
     stationAi.runDue();
@@ -450,6 +469,10 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
         admin(req); send(res, 200, store.revoke(revokePath[1])); return;
       }
       const current = device(req);
+      if (path === '/v1/device/changes' && req.method === 'GET') {
+        changes.subscribe(current.id, req.headers['x-pickcode-version'] || '', res);
+        return;
+      }
       if (path === '/v1/device/diagnostics' && req.method === 'POST') {
         rate.check(`device-diagnostics:${current.id}`, 6);
         const body = await bodyOf(req);
@@ -534,15 +557,14 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
       if (path === '/v1/snapshot' && req.method === 'GET') {
         const requested = url.searchParams.getAll('accountId');
         requested.forEach(id => { if (!store.canFilterAccount(current, id)) fail(403, 'SCOPE_FORBIDDEN', '账号不在授权范围内'); });
-        const rules = stations.stationRules(), logistics = logisticsRules.read();
-        const additional = { stationRulesVersion: rules.revision, stationRules: rules.stations, matchingFeedback: matchingFeedback.summary(current),
-          recognitionIssues: recognitionApi.issues(current, requested),
-          serverLogisticsRulesVersion: logistics.revision,
-          serverLogisticsRules: logistics.rules.map(({ id, name, enabled, kind, starts, end, keywords, origin }) => ({ id, name, enabled, kind, starts, end, keywords, origin })),
-          ...jobs.snapshot(current, requested.length ? requested : undefined) };
-        let snapshot = Object.assign(store.snapshot(current, requested.length ? requested : undefined, Buffer.byteLength(JSON.stringify(additional), 'utf8'), url.searchParams.get('view') !== 'compact'), additional);
-        snapshot.capabilities = [...new Set([...(snapshot.capabilities || []), 'station_rule_receipts_v1', 'recognition_workflow_v1'])];
-        if (url.searchParams.get('view') === 'compact') snapshot = clientSnapshot(snapshot, url.searchParams.get('dataVersion') || '');
+        let snapshot = readSnapshot(current, requested);
+        if (url.searchParams.get('view') === 'compact') {
+          const known = url.searchParams.get('dataVersion') || '';
+          if (!requested.length && req.headers['x-pickcode-delta'] === '1') {
+            snapshot.capabilities.push('shipment_delta_v1', 'hourly_changes_v1');
+            snapshot = deltas.response(current.id, known, clientSnapshot(snapshot, known));
+          } else snapshot = clientSnapshot(snapshot, known);
+        }
         requestInfo.get(req).metadataOnly = snapshot.metadataOnly === true;
         const etag = `"${hash(JSON.stringify(snapshot))}"`;
         const matches = (req.headers['if-none-match'] || '').split(',').map(t => t.trim().replace(/^W\//, '')).includes(etag);
@@ -571,7 +593,9 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
   server.headersTimeout = 15000;
   server.maxHeadersCount = 60;
   return { server, store, requestSync, fixture, running, jobs, stations, stationAi, matchingFeedback, aiAssistance, logisticsRules, logisticsAi, logisticsDaily, recognition, recognitionAi, pickupCompletion, pickupCompletionAi, interactionDiagnostics,
+    changes,
     async close() {
+      changes.close();
       cookieSync.close();
       unsubscribeOptimization();
       const dailyClosing = logisticsDaily.close();

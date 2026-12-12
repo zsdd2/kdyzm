@@ -4,7 +4,7 @@ import packageInfo from '../package.json' with { type: 'json' };
 
 const core = globalThis.PickCodeCore;
 const storageKey = 'pickcode.private.state.v1';
-const ONLINE_IMPORT_VERSION = 328;
+const ONLINE_IMPORT_VERSION = 329;
 let initialization;
 let initialized = false;
 let snapshotInFlight;

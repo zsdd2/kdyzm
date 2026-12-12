@@ -1,6 +1,6 @@
 {
   "name": "pickcode-private",
-  "version": "3.2.9",
+  "version": "3.2.10",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,6 +8,12 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "setup:shared": "node scripts/sync-shared.mjs setup",
+    "sync:shared": "node scripts/sync-shared.mjs sync",
+    "check:shared": "node scripts/sync-shared.mjs check",
+    "check:lines": "node scripts/check-changed-lines.mjs",
+    "check:ui": "node scripts/vue-source-guard.mjs",
+    "docs:versions": "node server/scripts/release-docs.mjs --write",
     "dev:h5": "node scripts/uni-build.mjs dev",
     "build:h5": "node scripts/uni-build.mjs build",
     "sync:android": "node scripts/sync-android.mjs",
@@ -31,7 +37,9 @@
     "@dcloudio/vite-plugin-uni": "3.0.0-5030420261029001",
     "sass": "1.77.8",
     "vite": "6.4.6",
-    "@vue/compiler-sfc": "3.4.21"
+    "@vue/compiler-dom": "3.4.21",
+    "@vue/compiler-sfc": "3.4.21",
+    "acorn": "8.19.0"
   },
   "overrides": {
     "@dcloudio/vite-plugin-uni": {

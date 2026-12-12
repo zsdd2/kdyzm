@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { taobaoParcels } from '../src/collectors.mjs';
-import { normalizeTaobaoPickupCode } from '../src/taobao-pickup-code.mjs';
+import { normalizeTaobaoPickupCode, projectPddCabinetPickupCode } from '../src/taobao-pickup-code.mjs';
 
 const NOW = Date.parse('2026-11-13T10:00:00+08:00');
 const stage = (code, station = '合成兔喜驿站') => ({
@@ -45,6 +45,22 @@ test('multiple candidates, explanations, and waybills are never treated as picku
   ]) {
     const parcel = { station: '合成兔喜驿站', pickupCode };
     assert.deepEqual(normalizeTaobaoPickupCode(parcel), parcel, pickupCode);
+  }
+});
+
+test('PDD cabinet formatting respects delivery and station conflicts even with a saved arrival', () => {
+  const input = '3号柜246810';
+  for (const picked of [false, true]) {
+    for (const fields of [
+      { deliveryMode: 'doorstep' },
+      { quality: { station: { reasonCode: 'STATION_CONFLICT' } } },
+      { station: { rawName: '合成驿站 3号柜', subLocation: '5号柜' } },
+    ]) {
+      const view = { status: 'arrived', arrivalAt: NOW, deliveryMode: 'station', station: { rawName: '合成驿站', subLocation: '' }, ...fields };
+      const original = structuredClone(view);
+      assert.equal(projectPddCabinetPickupCode(input, view, picked), input);
+      assert.deepEqual(view, original);
+    }
   }
 });
 

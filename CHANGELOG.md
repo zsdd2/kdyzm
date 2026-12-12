@@ -1,5 +1,10 @@
 # 版本记录
 
+## 后台 3.2.12 / App 3.2.10 / 插件 1.2.1
+
+按设备合并整点变更提醒，支持运单增量同步与近期物流预取。白天复用稳定在途详情，夜间暂停自动采集。
+见[升级说明](docs/backend-release-3.2.12.md)和[手机发行页](https://github.com/zsdd2/kdyzm/releases/tag/app-v3.2.10)。
+
 ## 后台 3.2.11 / App 3.2.9 / 插件 1.2.1
 
 修复恢复过期订单、元数据同步、桌面组件和站点编辑草稿。升级 App 后生效的改动及下载见[发行页](https://github.com/zsdd2/kdyzm/releases/tag/app-v3.2.9)。

@@ -58,6 +58,20 @@ async function setup(t, options = {}) {
   return { service, base, request, account, pair, redeem, bind, preview, write, confirm, close, advance: ms => { current += ms; } };
 }
 
+test('overnight credential rotation waits for morning, and opening the app can refresh the stale account immediately', async t => {
+  const calls = [], now = Date.parse('2026-11-08T01:30:00+08:00');
+  const s = await setup(t, { now: () => now, collector: async account => { calls.push(account.id); return { orders: [], shipments: [] }; } });
+  const account = s.account('jd'), grant = await s.bind(account.id);
+  const response = await s.confirm(grant, `${COOKIES.jd}; renewed=SYNTHETIC`);
+  assert.equal(response.data.job.state, 'queued');
+  assert.equal(response.data.job.retryAt, Date.parse('2026-11-08T06:00:00+08:00'));
+  assert.deepEqual(calls, []);
+  const active = s.service.jobs.request(account.id, '', { onlyIfStale: true });
+  assert.equal(active.job.id, response.data.job.id);
+  assert.equal((await active.done).state, 'completed');
+  assert.deepEqual(calls, [account.id]);
+});
+
 test('three platform identities are parsed from headers, reject ambiguity, and require web login fields', () => {
   for (const [platform, cookie] of Object.entries(COOKIES)) assert.ok(cookieIdentity(platform, cookie));
   assert.equal(cookieIdentity('jd', COOKIES.jd), 'SYNTHETIC_JD_123456');
