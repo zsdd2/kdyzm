@@ -25,7 +25,11 @@ const phases = new Set(['request', 'import', 'sync', 'session']);
 const triggers = new Set(['manual', 'passive', 'order', 'enhancement']);
 const stages = new Set(['sync', 'request', 'validation', 'import', 'store_lock', 'database_read', 'upgrade_backup', 'core_init', 'core_execute', 'json', 'projection', 'persistence', 'cursor_commit', 'ack']);
 const errorCodes = new Set(['none', 'network', 'unauthorized', 'invalid_response', 'stale_snapshot', 'stage_failed', 'cursor_failed', 'ack_rejected', 'collection_failed', 'credentials_unavailable', 'unavailable']);
-const v2Fields = ['operationId', 'appBuild', 'dataVersion', 'stage', 'errorCode', 'durationCapped', 'failureSummary', 'failureCapacity', 'failureRetained', 'failureDropped'];
+const eventFields = [
+  'kind', 'result', 'status', 'durationMs', 'count', 'mode', 'metadataOnly', 'ackCount', 'phase', 'trigger', 'ageMs', 'ackResult',
+  'operationId', 'appBuild', 'dataVersion', 'stage', 'errorCode', 'durationCapped', 'failureSummary', 'failureCapacity', 'failureRetained', 'failureDropped'
+];
+const operationKey = event => `${event.deviceKey}:${event.operationId}`;
 
 const integer = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const optionalInteger = (value, min, max) => value === undefined || integer(value, min, max);
@@ -33,8 +37,7 @@ const optionalEnum = (value, allowed) => value === undefined || allowed.has(valu
 
 function validateEvent(value, { client = false } = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(400, 'INVALID_INPUT', '诊断事件格式不正确');
-  const allowed = ['kind', 'result', 'status', 'durationMs', 'count', 'mode', 'metadataOnly', 'ackCount', 'ackResult', 'phase', 'trigger', 'ageMs', ...v2Fields];
-  if (client) onlyKeys(value, allowed);
+  if (client) onlyKeys(value, eventFields);
   if (!interactionKinds.includes(value.kind) || !optionalEnum(value.result, results)
     || !optionalInteger(value.status, 100, MAX_STATUS)
     || !optionalInteger(value.durationMs, 0, MAX_DURATION_MS)
@@ -57,21 +60,9 @@ function validateEvent(value, { client = false } = {}) {
     || !optionalInteger(value.failureDropped, 0, MAX_COUNT)) {
     fail(400, 'INVALID_INPUT', '诊断事件包含无效字段');
   }
-  return {
-    kind: value.kind,
-    ...(value.result === undefined ? {} : { result: value.result }),
-    ...(value.status === undefined ? {} : { status: value.status }),
-    ...(value.durationMs === undefined ? {} : { durationMs: value.durationMs }),
-    ...(value.count === undefined ? {} : { count: value.count }),
-    ...(value.mode === undefined ? {} : { mode: value.mode }),
-    ...(value.metadataOnly === undefined ? {} : { metadataOnly: value.metadataOnly }),
-    ...(value.ackCount === undefined ? {} : { ackCount: value.ackCount }),
-    ...(value.phase === undefined ? {} : { phase: value.phase }),
-    ...(value.trigger === undefined ? {} : { trigger: value.trigger }),
-    ...(value.ageMs === undefined ? {} : { ageMs: value.ageMs }),
-    ...(value.ackResult === undefined ? {} : { ackResult: value.ackResult }),
-    ...Object.fromEntries(v2Fields.filter(key => value[key] !== undefined).map(key => [key, value[key]]))
-  };
+  const result = {};
+  for (const key of eventFields) if (value[key] !== undefined) result[key] = value[key];
+  return result;
 }
 
 export function createInteractionDiagnostics({ now = Date.now, capacity = DEFAULT_CAPACITY } = {}) {
@@ -82,6 +73,7 @@ export function createInteractionDiagnostics({ now = Date.now, capacity = DEFAUL
   let nextSeq = 1;
   let total = 0;
   let dropped = 0;
+  const windowStats = () => ({ firstSeq: events[0]?.seq || 0, lastSeq: events.at(-1)?.seq || 0, retained: events.length, dropped, total });
   // This shares the event window's bound; retries never count the same retained operation twice.
   const failureKeys = new Set();
 
@@ -98,11 +90,11 @@ export function createInteractionDiagnostics({ now = Date.now, capacity = DEFAUL
       total++;
       if (events.length >= capacity) {
         const removed = events.shift();
-        if (removed.failureSummary) failureKeys.delete(`${removed.deviceKey}:${removed.operationId}`);
+        if (removed.failureSummary) failureKeys.delete(operationKey(removed));
         dropped++;
       }
       events.push(entry);
-      if (entry.failureSummary) failureKeys.add(`${entry.deviceKey}:${entry.operationId}`);
+      if (entry.failureSummary) failureKeys.add(operationKey(entry));
       return entry;
     } catch {
       return null;
@@ -131,19 +123,15 @@ export function createInteractionDiagnostics({ now = Date.now, capacity = DEFAUL
       if (!integer(limit, 1, MAX_LIMIT) || !integer(effectiveAfter, 0, Number.MAX_SAFE_INTEGER)) fail(400, 'INVALID_DIAGNOSTIC_QUERY', '诊断游标参数无效');
       if (requestedWindowId !== undefined && (typeof requestedWindowId !== 'string' || requestedWindowId.length < 1 || requestedWindowId.length > 64))
         fail(400, 'INVALID_DIAGNOSTIC_QUERY', '诊断窗口参数无效');
-      const lastSeq = events.at(-1)?.seq || 0;
-      const firstSeq = events[0]?.seq || 0;
-      const resetRequired = (requestedWindowId !== undefined && requestedWindowId !== windowId) || effectiveAfter > lastSeq;
+      const window = windowStats();
+      const resetRequired = (requestedWindowId !== undefined && requestedWindowId !== windowId) || effectiveAfter > window.lastSeq;
       const selected = (resetRequired ? events : events.filter(event => event.seq > effectiveAfter)).slice(0, limit);
-      const nextCursor = selected.length === limit && selected.at(-1)?.seq < lastSeq ? selected.at(-1).seq : null;
+      const nextCursor = selected.length === limit && selected.at(-1)?.seq < window.lastSeq ? selected.at(-1).seq : null;
       const operations = [];
-      const keys = new Set();
-      for (const event of selected) {
-        if (!event.operationId || !event.deviceKey) continue;
-        const key = `${event.deviceKey}:${event.operationId}`;
-        if (keys.has(key)) continue;
-        keys.add(key);
-        const related = events.filter(item => item.operationId === event.operationId && item.deviceKey === event.deviceKey);
+      const keys = new Set(selected.filter(event => event.operationId && event.deviceKey).map(operationKey));
+      const groups = keys.size && Map.groupBy(events, operationKey);
+      for (const key of keys) {
+        const related = groups.get(key), event = related[0];
         operations.push({ operationId: event.operationId, deviceKey: event.deviceKey,
           evidenceScope: 'retained_window', platform: 'unknown',
           collectionFailed: related.some(item => item.errorCode === 'collection_failed'),
@@ -158,13 +146,11 @@ export function createInteractionDiagnostics({ now = Date.now, capacity = DEFAUL
         operations,
         windowId,
         resetRequired,
-        window: { firstSeq, lastSeq, retained: events.length, dropped, total },
+        window,
         nextCursor
       };
     },
-    stats() {
-      return { windowId, firstSeq: events[0]?.seq || 0, lastSeq: events.at(-1)?.seq || 0, retained: events.length, dropped, total };
-    }
+    stats: () => ({ windowId, ...windowStats() })
   };
 }
 

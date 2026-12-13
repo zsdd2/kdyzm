@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createService } from '../src/service.mjs';
 import { ShipmentDeltas } from '../src/shipment-delta.mjs';
 import { DeviceChanges } from '../src/device-changes.mjs';
@@ -10,12 +14,16 @@ const FIXED_NOW = Date.parse('2026-12-12T09:05:00+08:00');
 const HOUR = 3600000;
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 
-async function fixture(t, collector) {
+async function fixture(t, collector, directory) {
   let now = FIXED_NOW;
-  const service = createService({ encryptionKey: randomBytes(32).toString('hex'),
+  const filename = directory ? join(directory, 'test.sqlite') : ':memory:';
+  const service = createService({ filename, encryptionKey: randomBytes(32).toString('hex'),
     adminToken: randomBytes(24).toString('hex'), scheduler: false, fixture: true, now: () => now, collector });
   await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
-  t.after(() => service.close());
+  t.after(async () => {
+    await service.close();
+    if (directory) rmSync(directory, { recursive: true, force: true });
+  });
   const store = service.store;
   const account = store.saveAccount({ platform: 'jd', label: 'fixture', cookie: 'SYNTHETIC' }, undefined, true);
   const orders = Array.from({ length: 24 }, (_, i) => ({ platformOrderId: `test-${i}`, title: `测试商品${i}` }));
@@ -38,6 +46,96 @@ async function fixture(t, collector) {
   };
   return { service, device, account, initial, read, get, change, replay: () => store.importResult(account.id, initial), set: time => { now = time; } };
 }
+
+test('an unchanged phone bypasses projection but still checks scope, filtering, ETag and revocation', async t => {
+  const f = await fixture(t), { store } = f.service;
+  const projects = t.mock.method(store, 'projectRows');
+  const entry = await f.read(), path = `/v1/snapshot?view=compact&dataVersion=${entry.dataVersion}`;
+  const cached = await f.get(path), metadata = await cached.json();
+  assert.equal(metadata.metadataOnly, true);
+  assert.equal(metadata.capabilities.includes('shipment_delta_v1'), false);
+  assert.equal((await f.get(path, { 'If-None-Match': cached.headers.get('etag') })).status, 304);
+  assert.equal(projects.mock.callCount(), 1);
+  assert.deepEqual(await (await f.get(`${path}&accountId=${f.account.id}`)).json(), metadata);
+  assert.equal(projects.mock.callCount(), 2);
+  assert.equal((await f.get(`${path}&accountId=missing`)).status, 403);
+  store.updateDevice(f.device.deviceId, { accountIds: [] });
+  const revokedScope = await f.read(entry.dataVersion);
+  assert.deepEqual(revokedScope.shipments, []);
+  assert.deepEqual(revokedScope.accounts, []);
+  store.revoke(f.device.deviceId);
+  assert.equal((await f.get(path)).status, 401);
+});
+
+test('one changed waybill reuses stable projections but order evidence and station rules invalidate them', async t => {
+  const f = await fixture(t), { store } = f.service;
+  const first = await f.read();
+  const projected = t.mock.method(store, 'shipmentView');
+  f.set(FIXED_NOW + 60000);
+  f.change(3, '包裹已到达测试中转场');
+  projected.mock.resetCalls();
+  const changed = await f.read(first.dataVersion);
+  assert.equal(changed.shipments.length, 1);
+  assert.equal(projected.mock.callCount(), 1);
+  const order = first.orders.find(row => row.platformOrderId === 'test-1');
+  store.db.prepare("UPDATE orders SET data=json_set(data,'$.tradeStatus',?) WHERE id=?").run('已发货', order.id);
+  const updated = await f.read(changed.dataVersion);
+  assert.equal(updated.orders[0].id, order.id);
+  assert.equal(updated.shipments[0].orderId, order.id);
+  assert.equal(projected.mock.callCount(), 2);
+  const station = { id: 'test-station', name: '合成驿站', aliases: [] };
+  store.getStationRules = () => [station];
+  const refreshed = await f.read();
+  assert.equal(projected.mock.callCount(), 2 + first.shipments.length);
+  const before = first.shipments.find(row => row.orderId === order.id);
+  const current = refreshed.shipments.find(row => row.id === before.id);
+  assert.notEqual(current.platformView.evidenceKey, updated.shipments[0].platformView.evidenceKey);
+});
+
+test('a committed change from a second SQLite connection invalidates a phone cursor', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'pickcode-snapshot-'));
+  const f = await fixture(t, undefined, directory);
+  const first = await f.read();
+  assert.equal((await f.read(first.dataVersion)).metadataOnly, true);
+  const other = new DatabaseSync(join(directory, 'test.sqlite'));
+  try {
+    other.prepare("UPDATE orders SET data=json_set(data,'$.title',?) WHERE id=?").run('外部更新', first.orders[0].id);
+  } finally {
+    other.close();
+  }
+  const changed = await f.read(first.dataVersion);
+  assert.equal(changed.serverRevision, first.serverRevision);
+  assert.notEqual(changed.dataVersion, first.dataVersion);
+  assert.equal(changed.orders[0].title, '外部更新');
+});
+
+test('a write without a revision bump and a future JD scan becoming valid both refresh the phone', async t => {
+  const f = await fixture(t), { store } = f.service;
+  const first = await f.read(), row = store.shipment(first.shipments[0].id);
+  const later = FIXED_NOW + HOUR;
+  row.logisticsEvents[0].time = later;
+  store.db.prepare('UPDATE shipments SET data=? WHERE id=?').run(JSON.stringify(row), row.id);
+  const pending = await f.read(first.dataVersion);
+  assert.equal(pending.serverRevision, first.serverRevision);
+  assert.equal(pending.shipments[0].shippedAt, 0);
+  f.set(later);
+  const collected = await f.read(pending.dataVersion);
+  assert.equal(collected.shipments[0].shippedAt, later);
+  f.set(FIXED_NOW);
+  assert.equal((await f.read(collected.dataVersion)).shipments[0].shippedAt, 0);
+});
+
+test('an unchanged database still archives orders at Beijing midnight on day 31', async t => {
+  const f = await fixture(t);
+  const midnight = Date.parse('2026-12-12T00:00:00+08:00') + 31 * 24 * HOUR;
+  f.set(midnight - 1);
+  const entry = await f.read();
+  assert.equal(entry.orders[0].archived, false);
+  f.set(midnight);
+  const archived = await f.read(entry.dataVersion);
+  assert.ok(archived.orders.length);
+  assert.ok(archived.orders.every(order => order.archived));
+});
 
 for (const streamed of [true, false]) {
   test(`dispatch status wakes an authorized subscriber with identical waybill evidence (streamed: ${streamed})`, async t => {

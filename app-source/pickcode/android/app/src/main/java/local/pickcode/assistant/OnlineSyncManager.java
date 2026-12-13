@@ -311,8 +311,11 @@ public final class OnlineSyncManager {
     JSONObject syncPeriodic() throws Exception {
         return refreshVisible(syncPassive(false));
     }
-    synchronized JSONObject syncPush(String session) throws Exception {
-        if (session == null || session.isEmpty() || !session.equals(scheduledSessionKey()) || OnlineSyncWindow.quiet(System.currentTimeMillis()))
+    JSONObject syncPush(String session) throws Exception {
+        return syncPush(session, System::currentTimeMillis);
+    }
+    synchronized JSONObject syncPush(String session, OnlineChangeSubscription.Clock clock) throws Exception {
+        if (session == null || session.isEmpty() || !session.equals(scheduledSessionKey()) || OnlineSyncWindow.quiet(clock.now()))
             return store.displaySnapshot();
         return refreshVisible(synchronize(false, null, () -> false, "passive"));
     }
@@ -571,6 +574,8 @@ public final class OnlineSyncManager {
                     operation.fail("request", failure);
                     operation.emit("sync_job", "request", "request", "error", 0,
                             android.os.SystemClock.elapsedRealtime() - pollStartedAt, 0, 0, null, null);
+                    if (failure instanceof PollTimeout)
+                        store.dispatch("syncMeta", new JSONObject().put("jobs", ((PollTimeout) failure).progress), operation);
                     throw failure;
                 }
             }
@@ -653,6 +658,20 @@ public final class OnlineSyncManager {
             }
             full = true;
         }
+        try {
+            return readSnapshot(client, current, full, operation);
+        } catch (Exception failure) {
+            // Only retry a rejected delta. Never replay an operation, a collection, or a failed local write.
+            if (full || !metadata.getBoolean("recoverSnapshot", false) || !rejectedDelta(failure)) throw failure;
+            operation.retrySnapshot();
+            return readSnapshot(client, store.committedOnline(), true, operation);
+        }
+    }
+    private static boolean rejectedDelta(Exception failure) {
+        return failure instanceof OnlineClient.Failure && "invalid_response".equals(((OnlineClient.Failure) failure).code)
+                || failure instanceof org.json.JSONException || failure instanceof org.mozilla.javascript.JavaScriptException;
+    }
+    private JSONObject readSnapshot(OnlineClient client, JSONObject current, boolean full, InteractionDiagnostics.Operation operation) throws Exception {
         String version = full ? "" : current.optString("dataVersion");
         operation.version(current.optString("dataVersion"));
         String path = "/v1/snapshot?view=compact" + (version.matches("[a-f0-9]{64}") ? "&dataVersion=" + version : "");
@@ -754,16 +773,27 @@ public final class OnlineSyncManager {
         return false;
     }
     static JSONArray pollJobs(OnlineClient client, JSONArray previous, Set<String> snapshotJobIds) throws Exception {
+        return pollJobs(client, previous, snapshotJobIds, 5_000);
+    }
+    static final class PollTimeout extends java.net.SocketTimeoutException {
+        final JSONArray progress;
+        PollTimeout(JSONArray progress, java.net.SocketTimeoutException cause) {
+            super("后台任务查询超时");
+            this.progress = progress;
+            initCause(cause);
+        }
+    }
+    static JSONArray pollJobs(OnlineClient client, JSONArray previous, Set<String> snapshotJobIds, int budgetMillis) throws Exception {
         JSONArray result = new JSONArray();
         int requests = 0;
-        long startedAt = android.os.SystemClock.elapsedRealtime();
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(budgetMillis);
         for (int i = 0; i < previous.length(); i++) {
             JSONObject job = previous.getJSONObject(i);
             if (pendingJob(job) && !snapshotJobIds.contains(job.getString("id"))
-                    && requests < 3 && android.os.SystemClock.elapsedRealtime() - startedAt < 5_000) {
+                    && requests < 3 && deadline - System.nanoTime() > 0) {
                 requests++;
                 try {
-                    JSONObject response = client.request("GET", "/v1/sync-jobs/" + job.getString("id"), null, null).body;
+                    JSONObject response = client.pollJob("/v1/sync-jobs/" + job.getString("id"), deadline).body;
                     if (response.optJSONObject("job") == null) throw invalidResponse();
                     JSONObject updated = safeJobs(new JSONArray().put(response.getJSONObject("job"))).getJSONObject(0);
                     if (!job.getString("id").equals(updated.getString("id")) || !job.getString("accountId").equals(updated.getString("accountId"))
@@ -773,14 +803,26 @@ public final class OnlineSyncManager {
                     if ("forbidden".equals(failure.code)) continue; // Scope can change between the snapshot and this status request.
                     if (!"job_missing".equals(failure.code)) throw failure;
                     job.put("state", "error").put("error", "后台任务状态已失效，请重新刷新");
+                } catch (java.net.SocketTimeoutException timeout) {
+                    // Retain confirmed progress and the untouched tail, without restoring previously forbidden jobs.
+                    for (; i < previous.length(); i++) result.put(previous.getJSONObject(i));
+                    throw new PollTimeout(result, timeout);
                 }
             }
             result.put(job);
         }
         return result;
     }
+    private static Map<String, JSONObject> indexJobOrders(JSONArray orders) throws Exception {
+        Map<String, JSONObject> index = new java.util.HashMap<>();
+        if (orders != null) for (int i = 0; i < orders.length(); i++) {
+            JSONObject order = orders.getJSONObject(i);
+            index.put(order.optString("id"), order);
+        }
+        return index;
+    }
     static JSONArray authorizedJobs(JSONArray previous, JSONObject snapshot) throws Exception {
-        if (snapshot == null) return previous;
+        if (snapshot == null || previous.length() == 0) return previous;
         Set<String> accountIds = new HashSet<>(), familyIds = new HashSet<>(), legacyIds = new HashSet<>();
         JSONArray accounts = snapshot.optJSONArray("accounts");
         if (accounts != null) for (int i = 0; i < accounts.length(); i++) accountIds.add(accounts.getJSONObject(i).optString("id"));
@@ -790,18 +832,17 @@ public final class OnlineSyncManager {
         if (familyScope) { if (legacy != null) for (int i = 0; i < legacy.length(); i++) legacyIds.add(legacy.optString(i)); }
         else legacyIds.addAll(accountIds);
         JSONArray orders = snapshot.optJSONArray("orders"), safe = new JSONArray();
+        Map<String, JSONObject> indexed = null;
         for (int i = 0; i < previous.length(); i++) {
             JSONObject job = previous.getJSONObject(i); String orderId = job.optString("orderId"), accountId = job.optString("accountId");
             boolean allowed = accountIds.contains(accountId);
             if (!orderId.isEmpty()) {
-                // A 304 has no order records; retain historical jobs for the server's per-record authorization check.
-                allowed = orders == null;
-                if (orders != null) for (int j = 0; j < orders.length(); j++) {
-                    JSONObject order = orders.getJSONObject(j);
-                    if (orderId.equals(order.optString("id")) && accountId.equals(order.optString("accountId"))) {
-                        allowed = legacyIds.contains(accountId) || !order.optString("familyId").isEmpty() && familyIds.contains(order.optString("familyId")); break;
-                    }
-                }
+                if (indexed == null) indexed = indexJobOrders(orders);
+                JSONObject order = indexed.get(orderId);
+                // An unchanged order can be absent from a delta. Removals and scope changes require a full snapshot.
+                allowed = order == null ? orders == null || snapshot.optJSONObject("delta") != null
+                        : accountId.equals(order.optString("accountId")) && (legacyIds.contains(accountId)
+                        || !order.optString("familyId").isEmpty() && familyIds.contains(order.optString("familyId")));
             }
             if (allowed) safe.put(job);
         }

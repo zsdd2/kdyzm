@@ -3,14 +3,7 @@ import { hash } from './security.mjs';
 const clocks = new Set(['logisticsCheckedAt', 'logisticsDetailCheckedAt', 'logisticsUpdatedAt', 'dateCheckedAt', 'updatedAt']);
 export const businessHash = value => hash(JSON.stringify(value, (key, field) => clocks.has(key) ? undefined : field));
 
-function indexByShipment(rows) {
-  const groups = new Map();
-  for (const row of rows) {
-    if (!groups.has(row.shipmentId)) groups.set(row.shipmentId, []);
-    groups.get(row.shipmentId).push(row);
-  }
-  return groups;
-}
+const indexByShipment = rows => Map.groupBy(rows, row => row.shipmentId);
 
 function baseline(snapshot) {
   const identifiers = indexByShipment(snapshot.shipmentIdentifiers);
@@ -25,10 +18,7 @@ function baseline(snapshot) {
   };
 }
 
-function missing(before, after) {
-  for (const key of before.keys()) if (!after.has(key)) return true;
-  return false;
-}
+const missing = (before, after) => before.keys().some(key => !after.has(key));
 
 // Retain hashes, never order contents. An evicted cursor or a restarted process simply sends the normal complete response.
 export class ShipmentDeltas {

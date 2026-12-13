@@ -129,6 +129,11 @@ final class InteractionDiagnostics {
             failedStage = stage != null && stage.matches(STAGES) ? stage : "sync";
             errorCode = classify(failure, failedStage);
         }
+        void retrySnapshot() {
+            // Keep the rejected delta's phase events. The final summary describes the recovery attempt.
+            failedStage = "";
+            errorCode = "none";
+        }
         @Override public void record(String stage, long durationMs, boolean success) {
             if (stage == null || !stage.matches(STAGES)) return;
             if (!success) fail(stage, null);

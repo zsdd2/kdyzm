@@ -7,8 +7,13 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.IOException;
 import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** Small authenticated transport. TLS trust and hostname verification remain platform defaults. */
 public final class OnlineClient {
@@ -55,16 +60,25 @@ public final class OnlineClient {
         }
     }
     public Response request(String method, String path, JSONObject data, String etag) throws Exception {
+        return request(method, path, data, etag, 0);
+    }
+    Response pollJob(String path, long deadline) throws Exception {
+        if (path == null || !path.startsWith("/v1/sync-jobs/")) throw new IllegalArgumentException("不支持此轮询端点");
+        if (deadline == 0) throw new SocketTimeoutException("轮询时间已用尽");
+        return request("GET", path, null, null, deadline);
+    }
+    private Response request(String method, String path, JSONObject data, String etag, long deadline) throws Exception {
         if (!allowedRequest(method, path))
             throw new IllegalArgumentException("不支持此同步端点");
-        try { return requestAt(baseUrl, method, path, data, etag); }
+        try { return requestAt(baseUrl, method, path, data, etag, deadline); }
         catch (Exception failure) {
             // Reads may be repeated after transport failure. A timed-out write may already have committed.
             boolean unavailable = failure instanceof IOException || failure instanceof Failure && "server_error".equals(((Failure) failure).code);
             if (fallbackBaseUrl == null || baseUrl.equals(fallbackBaseUrl) || !"GET".equals(method) || !unavailable) throw failure;
+            if (deadline != 0 && deadline - System.nanoTime() <= 0) throw failure;
             if (onFallback != null) onFallback.run();
             baseUrl = fallbackBaseUrl;
-            return requestAt(baseUrl, method, path, data, etag);
+            return requestAt(baseUrl, method, path, data, etag, deadline);
         }
     }
     HttpURLConnection changeRequest(String version) throws IOException {
@@ -83,12 +97,32 @@ public final class OnlineClient {
         request.setRequestProperty("Accept-Encoding", "identity");
         return request;
     }
-    private Response requestAt(String origin, String method, String path, JSONObject data, String etag) throws Exception {
+    private Response requestAt(String origin, String method, String path, JSONObject data, String etag, long deadline) throws Exception {
+        if (deadline == 0) return exchange(origin, method, path, data, etag, 0);
+        // Socket timeouts reset on each read. Bound the caller even if the server drips one byte at a time.
+        if (deadline - System.nanoTime() <= 0) throw new SocketTimeoutException("轮询时间已用尽");
+        FutureTask<Response> task = new FutureTask<>(() -> exchange(origin, method, path, data, etag, deadline));
+        Thread worker = new Thread(task, "pickcode-job-poll");
+        worker.setDaemon(true);
+        worker.start();
+        try {
+            return task.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException expired) {
+            throw new SocketTimeoutException("轮询时间已用尽");
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof Exception) throw (Exception) failure.getCause();
+            throw failure;
+        } finally { task.cancel(true); }
+    }
+    private Response exchange(String origin, String method, String path, JSONObject data, String etag, long deadline) throws Exception {
+        int timeout = deadline == 0 ? Integer.MAX_VALUE : remainingTimeout(deadline);
         HttpURLConnection connection = (HttpURLConnection) new URL(origin + path).openConnection();
         connection.setInstanceFollowRedirects(false); // Never forward a device token through a redirect, even within the origin.
         boolean local = fallbackBaseUrl != null && !origin.equals(fallbackBaseUrl);
-        connection.setConnectTimeout(local ? 1_500 : connectTimeout);
-        connection.setReadTimeout("/v1/ai/template-proposals".equals(path) ? Math.max(15_000, readTimeout) : local ? 4_000 : readTimeout);
+        int configuredConnect = local ? 1_500 : connectTimeout;
+        int configuredRead = "/v1/ai/template-proposals".equals(path) ? Math.max(15_000, readTimeout) : local ? 4_000 : readTimeout;
+        connection.setConnectTimeout(Math.min(configuredConnect, timeout));
+        connection.setReadTimeout(Math.min(configuredRead, timeout));
         connection.setRequestMethod(method);
         connection.setRequestProperty("Accept", "application/json");
         connection.setRequestProperty("Accept-Encoding", "identity");
@@ -140,10 +174,16 @@ public final class OnlineClient {
             if (contentType == null || !contentType.toLowerCase(java.util.Locale.ROOT).matches("application/json(?:\\s*;.*)?"))
                 throw new Failure("invalid_response", "同步服务返回了无效数据");
             JSONObject body;
-            try (InputStream stream = connection.getInputStream()) { body = parse(readBounded(stream)); }
+            try (InputStream stream = connection.getInputStream()) { body = parse(readBounded(stream, deadline)); }
             String receivedEtag = connection.getHeaderField("ETag");
             return new Response(body, OnlineEndpoint.validEtag(receivedEtag) ? receivedEtag : "", false, status, appVersionCode(connection));
         } finally { connection.disconnect(); }
+    }
+    private static int remainingTimeout(long deadline) throws IOException {
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) throw new SocketTimeoutException("轮询时间已用尽");
+        long millis = TimeUnit.NANOSECONDS.toMillis(remaining);
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(1, millis));
     }
     static long appVersionCode(HttpURLConnection connection) {
         return parseAppVersion(connection.getHeaderField("X-PickCode-App-Version"));
@@ -184,10 +224,14 @@ public final class OnlineClient {
         }
     }
     static String readBounded(InputStream stream) throws Exception {
+        return readBounded(stream, 0);
+    }
+    private static String readBounded(InputStream stream, long deadline) throws Exception {
         ByteArrayOutputStream result = new ByteArrayOutputStream();
         byte[] bytes = new byte[8192];
         int count;
         while ((count = stream.read(bytes)) != -1) {
+            if (deadline != 0) remainingTimeout(deadline);
             if (result.size() + count > MAX_RESPONSE_BYTES) throw new Failure("response_too_large", "同步数据超过本机安全限制");
             result.write(bytes, 0, count);
         }

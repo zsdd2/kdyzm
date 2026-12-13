@@ -77,7 +77,7 @@
       "source": "android/app/build.gradle",
       "target": "app-source/pickcode/android/app/build.gradle",
       "kind": "text",
-      "sha256": "5276a7046abb7d5caa4e74261343a29d7b9b600d34263502a37acb3ee8596f5f"
+      "sha256": "d997aef32d6ab68799b60802876331d2c6894405f07764bb195174ff4bdb8cae"
     },
     {
       "source": "android/app/src/main/AndroidManifest.xml",
@@ -155,7 +155,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/InteractionDiagnostics.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/InteractionDiagnostics.java",
       "kind": "text",
-      "sha256": "50b39a94db7096e9bc424ef0ab42f63461b01143ebe28aff8c4125831274b973"
+      "sha256": "d991eb148206c70529eb751fa0fff944d58a1f24f8f32fde6875038515c16fce"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/LargeWidgetProvider.java",
@@ -185,7 +185,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineClient.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineClient.java",
       "kind": "text",
-      "sha256": "4c057620b9833565a966937d3176ce39a559efa6a5703802d2b8b6fad118a9ed"
+      "sha256": "b837448ec3a0d3dd213ec400c98b111c7164460ab22c8769aacedd41607dc8a9"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineEndpoint.java",
@@ -197,7 +197,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
       "kind": "text",
-      "sha256": "9504e92f9ac6f9cd1530d4119ce0c3a63260d6d0464329f85efb17c2038c8229"
+      "sha256": "4f09654e376445f7270af74cc69eb90f8e343af5014bebef127595b687a4b930"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
@@ -731,19 +731,19 @@
       "source": "manifest.json",
       "target": "app-source/pickcode/manifest.json",
       "kind": "text",
-      "sha256": "22f67c2edc18bee3fa1c174f86610a996f3b072eb98d7f72aa9a13ad65430ae3"
+      "sha256": "10f0a5f04b5bba39173edf08755c50f8ff4abc1252cb93318f15b1e6a6ada7ae"
     },
     {
       "source": "package-lock.json",
       "target": "app-source/pickcode/package-lock.json",
       "kind": "text",
-      "sha256": "e48066230e5df781421d6c219c3fffa34f88aae6dc8badcd016422cb2959a3be"
+      "sha256": "844f6df933fa6bae53c346add40499d9443f567e3d2ea121431d2b1d4eaac16d"
     },
     {
       "source": "package.json",
       "target": "app-source/pickcode/package.json",
       "kind": "text",
-      "sha256": "32e32efeaaa87b090000e53e89bfb4bd7bd4b8b393c08566631fe172774851b8"
+      "sha256": "44149370352195d75c7acd158529493e862b82024ec783f95b683a3bb844eff1"
     },
     {
       "source": "pages.json",

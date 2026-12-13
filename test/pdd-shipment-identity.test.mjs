@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Store, stableId } from '../src/store.mjs';
-import { clientSnapshot, shipmentDetails } from '../src/client-snapshot.mjs';
+import { clientSnapshot, createSnapshotReader, shipmentDetails } from '../src/client-snapshot.mjs';
 import { createDiagnosticApi } from '../src/diagnostic-api.mjs';
 
 const NOW = 1795400000000;
@@ -159,6 +159,25 @@ test('PDD shared tracking does not reconcile two competing manual decisions', t 
   }
   sync(input('one'), input('two'));
   assert.equal(store.snapshot(device).shipments.length, 2);
+});
+
+test('PDD evidence on another parcel invalidates a cached sibling without retaining changes from the last response', t => {
+  const { store, device, sync } = fixture(t);
+  const read = createSnapshotReader(store, () => ({}));
+  const sibling = input('pair', { waybillNo: '00000000000758', carrier: '申通快递', logisticsState: 'unavailable',
+    status: 'transit', pickupCode: '', station: '', arrivalAt: 0, logisticsEvents: common });
+  sync(sibling);
+  const single = read(device, [], true).shipments[0];
+  assert.equal(single.waybillVerification, undefined);
+  sync(input('pair'));
+  const pair = read(device, [], true);
+  const findSibling = result => result.shipments.find(row => row.id === single.id);
+  assert.equal(findSibling(pair).waybillVerification, 'unverified');
+  findSibling(pair).logisticsDetails.logisticsEvents.length = 0;
+  findSibling(pair).platformView.station.rawName = '响应被修改';
+  const next = findSibling(read(device, [], true));
+  assert.equal(next.logisticsDetails.logisticsEvents.length, common.length);
+  assert.equal(next.platformView.station.rawName, single.platformView.station.rawName);
 });
 
 test('PDD order-only sibling is exposed as unverified until its own carrier evidence succeeds', t => {

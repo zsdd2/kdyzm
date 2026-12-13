@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { Store } from '../src/store.mjs';
-import { clientSnapshot, shipmentDetails } from '../src/client-snapshot.mjs';
+import { clientSnapshot, createSnapshotReader, shipmentDetails } from '../src/client-snapshot.mjs';
 import { createService } from '../src/service.mjs';
 
 const NOW = Date.parse('2026-11-13T12:00:00+08:00');
@@ -124,6 +124,19 @@ test('inline histories stay within a global budget and prioritize unreceived par
   assert.ok(result.shipments.filter(s => !s.logisticsDetails).every(s => s.detailsAvailable));
 });
 
+test('compact cards near the Android cap preload active parcels first and keep older histories available on demand', () => {
+  const input = snapshotFixture();
+  input.shipments = Array.from({ length: 1400 }, (_, i) => ({ ...input.shipments[0], id: `parcel-${i}`, picked: i < 1300,
+    platformView: { evidenceKey: 'e'.repeat(64) }, logisticsEvents: [event(NOW - i * 1000)] }));
+  input.orders[0].title = '样'.repeat(Math.floor((3780000 - Buffer.byteLength(JSON.stringify(input))) / 3));
+  const compact = clientSnapshot(input);
+  assert.ok(Buffer.byteLength(JSON.stringify(compact)) <= 4000000);
+  assert.equal(compact.shipments.length, 1400);
+  assert.ok(compact.shipments.slice(-100).every(row => row.logisticsDetails?.logisticsEvents.length === 1));
+  assert.ok(compact.shipments.some(row => row.picked && !row.logisticsDetails && row.detailsAvailable));
+  assert.ok(input.shipments.every(row => row.logisticsEvents.length === 1));
+});
+
 test('an omitted timeline remains eligible for fallback instead of being cached as zero nodes', () => {
   const input = snapshotFixture();
   Object.assign(input.shipments[0], { platformView: { evidenceKey: 'e-budget' }, logisticsEvents: [], logisticsEventCount: 12, detailsAvailable: true });
@@ -133,10 +146,10 @@ test('an omitted timeline remains eligible for fallback instead of being cached 
   assert.equal(row.logisticsEventCount, 12);
 });
 
-function detailFixture(t, events) {
+function detailFixture(t, events, platform = 'pdd') {
   const store = new Store({ key: randomBytes(32), now: () => NOW });
   t.after(() => store.close());
-  const account = store.saveAccount({ platform: 'pdd', label: 'fixture', cookie: 'SYNTHETIC' }, 'account-a', true);
+  const account = store.saveAccount({ platform, label: 'fixture', cookie: 'SYNTHETIC' }, 'account-a', true);
   store.importResult(account.id, {
     orders: [{ platformOrderId: 'order-a', orderDate: NOW - 86400000 }],
     shipments: [{ platformOrderId: 'order-a', platformPackageKey: 'package-a', waybillNo: 'SYNTHETIC-A',
@@ -261,6 +274,39 @@ test('PDD cabinet-prefixed code stays unresolved when the explicit station names
   assert.match(shipment.station, /5号柜/);
   assert.doesNotMatch(shipment.station, /3号柜/);
   assert.match(shipment.platformView.station.rawName, /5号柜/);
+});
+
+test('compact cards count saved scans before any response trimming and never preload a partial history', t => {
+  const events = Array.from({ length: 60 }, (_, i) => event(NOW - i * 1000, `中转${i}${'运'.repeat(500)}`));
+  const { store, device, shipment } = detailFixture(t, events);
+  const base = store.snapshot(device);
+  base.shipments[0].logisticsEvents = [];
+  const padding = 'x'.repeat(3800000 - Buffer.byteLength(JSON.stringify(base)) - 24);
+  const read = createSnapshotReader(store, () => ({ padding }));
+  const compact = read(device, [], true);
+  const row = compact.shipments[0];
+  assert.equal(row.logisticsEventCount, events.length);
+  assert.equal(row.detailsAvailable, true);
+  assert.equal(row.logisticsDetails, undefined);
+  assert.ok(Buffer.byteLength(JSON.stringify(compact)) < 4000000);
+  assert.equal(shipmentDetails(store, device, shipment.id).logisticsEvents.length, events.length);
+  const full = read(device, [], false);
+  assert.equal(full.shipments[0].logisticsTruncated, true);
+  assert.equal(full.shipments[0].logisticsEvents.length, 0);
+});
+
+test('merging complementary Taobao status fields keeps the same evidence key on cards and details', t => {
+  const { store, device, shipment } = detailFixture(t, [], 'taobao');
+  const raw = store.shipment(shipment.id);
+  const scan = { ...event(NOW - 1000), timeText: '2026-11-13 11:59:59', location: '合成站', provider: 'taobao' };
+  raw.logisticsEvents = [{ ...scan, providerStatusTag: '运输中' }, { ...scan, providerStatus: 'doing' }];
+  store.db.prepare('UPDATE shipments SET data=? WHERE id=?').run(JSON.stringify(raw), raw.id);
+  const card = store.snapshot(device).shipments[0], detail = shipmentDetails(store, device, shipment.id);
+  assert.equal(card.logisticsEvents.length, 1);
+  assert.equal(card.logisticsEvents[0].providerStatus, 'doing');
+  assert.equal(card.logisticsEvents[0].providerStatusTag, '运输中');
+  assert.deepEqual(detail.logisticsEvents, card.logisticsEvents);
+  assert.equal(detail.evidenceKey, card.platformView.evidenceKey);
 });
 
 test('shipment details resolve aliases, enforce scope, and use the same evidence key as the snapshot', t => {

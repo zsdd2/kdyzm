@@ -51,7 +51,7 @@ export class DeviceChanges {
         devices ??= new Map(this.devices().filter(device => !device.revokedAt).map(device => [device.id, device]));
         const device = devices.get(id);
         if (!device) this.#finish(id, false);
-        else if (this.version(device) !== listener.version) this.#finish(id, true);
+        else if (this.version(device, listener.version) !== listener.version) this.#finish(id, true);
         else if (listener.knownAppVersion) {
           if (!checkedAppVersion) {
             checkedAppVersion = true;

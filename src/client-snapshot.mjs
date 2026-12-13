@@ -1,14 +1,18 @@
 import { fail } from './security.mjs';
 import { businessHash } from './shipment-delta.mjs';
+import { SnapshotProjection } from './snapshot-projection.mjs';
 
 const entities = ['orders', 'shipments', 'shipmentIdentifiers', 'shipmentAliases', 'hiddenIds', 'deletedIds', 'events'];
 const INLINE_HISTORY_BUDGET = 512 * 1024, PER_HISTORY_BUDGET = 64 * 1024;
 
-function inlineHistories(shipments) {
-  const bundled = new Map(); let remaining = INLINE_HISTORY_BUDGET;
+function inlineHistories(shipments, compact) {
+  // Leave room for dataVersion, metadataOnly, capabilities and the optional delta cursor.
+  let capacity = 4000000 - 384 - Buffer.byteLength(JSON.stringify(compact));
+  let remaining = INLINE_HISTORY_BUDGET;
   // Keep the normal response order; only budget allocation prioritizes parcels still awaiting receipt.
   const priority = shipment => shipment.picked || shipment.hidden || shipment.archived || shipment.pickupCompletion?.autoPicked ? 1 : 0;
-  for (const shipment of [...shipments].sort((a, b) => priority(a) - priority(b))) {
+  for (const index of [...shipments.keys()].sort((a, b) => priority(shipments[a]) - priority(shipments[b]))) {
+    const shipment = shipments[index];
     const evidenceKey = shipment.platformView?.evidenceKey;
     if (!evidenceKey || !Array.isArray(shipment.logisticsEvents) || shipment.logisticsEvents.length > 100) continue;
     // A snapshot budget may have omitted nodes; never turn an omitted history into a loaded empty cache.
@@ -16,28 +20,70 @@ function inlineHistories(shipments) {
     const detail = { evidenceKey, logisticsState: shipment.logisticsState || 'unavailable',
       logisticsEvents: shipment.logisticsEvents, logisticsTruncated: !!shipment.logisticsTruncated };
     const bytes = Buffer.byteLength(JSON.stringify(detail), 'utf8');
-    if (bytes > PER_HISTORY_BUDGET || bytes > remaining) continue;
-    remaining -= bytes; bundled.set(shipment.id, detail);
+    const cost = bytes + ',"logisticsDetails":'.length;
+    if (bytes > PER_HISTORY_BUDGET || bytes > remaining || cost > capacity) continue;
+    capacity -= cost;
+    remaining -= bytes;
+    compact.shipments[index].logisticsDetails = detail;
   }
-  return bundled;
 }
 
 // Job progress and collection timestamps must not resend unchanged order histories.
 export function clientSnapshot(snapshot, knownVersion = '') {
   if (knownVersion && !/^[a-f0-9]{64}$/.test(knownVersion)) fail(400, 'INVALID_CURSOR', '同步版本无效，请重新同步');
-  const histories = inlineHistories(snapshot.shipments);
   const compact = { ...snapshot, projectionVersion: 2, serverLogisticsRules: [],
-    shipments: snapshot.shipments.map(shipment => ({ ...shipment, logisticsEvents: [],
-      ...(histories.has(shipment.id) ? { logisticsDetails: histories.get(shipment.id) } : {}),
+    shipments: snapshot.shipments.map(shipment => ({ ...shipment, logisticsEvents: [], logisticsDetails: undefined,
       logisticsEventCount: shipment.logisticsEventCount ?? shipment.logisticsEvents.length,
       detailsAvailable: shipment.detailsAvailable ?? (shipment.logisticsEvents.length > 0 || !!shipment.logisticsTruncated) })) };
+  inlineHistories(snapshot.shipments, compact);
   const identity = { serverVersion: snapshot.serverVersion, familyIds: snapshot.familyIds, legacyAccountIds: snapshot.legacyAccountIds,
     accounts: snapshot.accounts.map(({ id, familyId }) => ({ id, familyId })) };
   const dataVersion = businessHash([identity, ...entities.map(key => compact[key])]);
   if (knownVersion !== dataVersion) return { ...compact, dataVersion, metadataOnly: false };
-  const metadata = { ...compact, dataVersion, metadataOnly: true };
+  return metadataOf({ ...compact, dataVersion });
+}
+
+function metadataOf(snapshot) {
+  const metadata = { ...snapshot, metadataOnly: true };
   for (const key of entities) delete metadata[key];
   return metadata;
+}
+
+const beijingDay = time => Math.floor((time + 8 * 3600000) / 86400000);
+
+// Check the raw rows before the response budget can hide future events.
+export function createSnapshotReader(store, extras) {
+  const changes = store.db.prepare('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version');
+  const projections = new SnapshotProjection();
+  let previous;
+  return (current, requested, compact, known = '') => {
+    const filter = requested.length ? requested : undefined;
+    const additional = extras(current, filter);
+    const bytes = Buffer.byteLength(JSON.stringify(additional));
+    const now = store.now();
+    const eligible = compact && !filter && !store.db.isTransaction;
+    const stamp = eligible && changes.get();
+    const scope = eligible && [current.id, current.accountIds, current.legacyAccountIds, current.familyIds, beijingDay(now)];
+    const key = eligible && JSON.stringify([scope, bytes, stamp.external, additional.stationRulesVersion, additional.serverLogisticsRulesVersion]);
+    if (key && previous?.key === key && previous.local === stamp.local && known === previous.metadata.dataVersion && now >= previous.at) {
+      return { ...previous.metadata, ...additional, serverLogisticsRules: [] };
+    }
+    if (eligible) previous = undefined;
+    let stable = eligible;
+    const startProjection = (rows, context) => {
+      stable = !rows.some(row => row.arrivalAt > now || row.shippedAt > now || row.logisticsCheckedAt > now
+        || row.logisticsDetailCheckedAt > now || row.logisticsEvents?.some(event => event?.time > now));
+      return stable ? projections.begin(scope, context) : undefined;
+    };
+    const snapshot = store.snapshot(current, filter, bytes, compact ? 'compact' : true, eligible ? startProjection : undefined);
+    Object.assign(snapshot, additional);
+    snapshot.capabilities = [...new Set([...snapshot.capabilities, 'station_rule_receipts_v1', 'recognition_workflow_v1'])];
+    if (!compact) return snapshot;
+    const result = clientSnapshot(snapshot, known);
+    // Retention can write on the same connection before reading the orders. Keep the pre-read stamp for other connections.
+    if (stable) previous = { key, local: changes.get().local, at: now, metadata: metadataOf(result) };
+    return result;
+  };
 }
 
 export function shipmentDetails(store, device, id) {

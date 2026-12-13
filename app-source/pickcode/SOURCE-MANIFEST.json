@@ -88,7 +88,7 @@
     {
       "path": "android/app/build.gradle",
       "size": 4146,
-      "sha256": "5276a7046abb7d5caa4e74261343a29d7b9b600d34263502a37acb3ee8596f5f"
+      "sha256": "d997aef32d6ab68799b60802876331d2c6894405f07764bb195174ff4bdb8cae"
     },
     {
       "path": "android/app/src/main/AndroidManifest.xml",
@@ -152,8 +152,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/InteractionDiagnostics.java",
-      "size": 21441,
-      "sha256": "c8091467b697442b8f91810886370222e60dbea7e134a85a366aaeb66e1b7f21"
+      "size": 21649,
+      "sha256": "365524e93e4eed359e18dfe19edba92726ce55ed2fba6e4b675452bb0e98161e"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/LargeWidgetProvider.java",
@@ -177,8 +177,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineClient.java",
-      "size": 14274,
-      "sha256": "4c057620b9833565a966937d3176ce39a559efa6a5703802d2b8b6fad118a9ed"
+      "size": 17009,
+      "sha256": "b837448ec3a0d3dd213ec400c98b111c7164460ab22c8769aacedd41607dc8a9"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineEndpoint.java",
@@ -187,8 +187,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
-      "size": 108043,
-      "sha256": "828b97d05dfb1578d6706a2b9fe650ba30bc0601e5d0ce2745f3ec890ef47bb2"
+      "size": 110648,
+      "sha256": "95c53efb72a93e08fc71c5ed505b47ae71427ebf6e1846edf2e4c1c5bc71c270"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
@@ -623,17 +623,17 @@
     {
       "path": "manifest.json",
       "size": 3242,
-      "sha256": "ec63f17bc3d0ee7515bb63c7c3f9212ef6e3bcc9433fd90cc5227cfbe29204a8"
+      "sha256": "e734a83ce5ebae5892045701f787fd0ece9cab7ecffdc589327f9d221e06b170"
     },
     {
       "path": "package-lock.json",
       "size": 263601,
-      "sha256": "f707196faabcfa02b27cc1073059229fe33b659dcc595c64238d6fcff44a60b0"
+      "sha256": "b58cb15bcf80c416641bd88f1a357bd35c009d927d35dc0d086b74b519650e5d"
     },
     {
       "path": "package.json",
       "size": 2193,
-      "sha256": "f7e67042bf581e16c8cddb32cd4ab8f57ad36c9f617147af543a5cfa8a24ba8d"
+      "sha256": "55a89286faea1e079e9dc71f36fb6c762b2a2b00f387bad1a510b8a4276c92ba"
     },
     {
       "path": "pages.json",

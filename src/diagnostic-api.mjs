@@ -84,9 +84,8 @@ export function createDiagnosticApi({ store, workflow, interactions, matchingFee
     if (!/^[a-f0-9]{32}$/u.test(id)) fail(400, 'INVALID_DIAGNOSTIC_QUERY', '订单ID无效');
     const value = store.order(id), account = value && store.account(value.accountId);
     if (!account) fail(404, 'NOT_FOUND', '订单不存在');
-    const rows = store.db.prepare("SELECT data FROM shipments WHERE account_id=? AND json_extract(data,'$.orderId')=? ORDER BY id").all(value.accountId, id)
-      .map(row => JSON.parse(row.data));
-    const aliases = new Map(rows.map(shipment => [shipment.id, store.shipmentAlias(shipment.id).alias]).filter(([, alias]) => alias));
+    const rows = store.orderShipments(value.accountId, id, true);
+    const aliases = store.parcelAliases(rows);
     const projection = store.orderShipmentProjection({ ...value, platform: account.platform }, rows, aliases);
     const shipments = rows.filter(shipment => !aliases.has(shipment.id))
       .map(shipment => ({ ...pick(shipment, shipmentFields),

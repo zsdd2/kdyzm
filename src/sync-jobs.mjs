@@ -5,7 +5,7 @@ import { createCollectionPlanner } from './collection-planner.mjs';
 import { createCollectionTraffic } from './collection-traffic.mjs';
 import { COLLECTION_COOLDOWN, collectionVersion, isCollectionStale, quietUntil, scheduledPlatform, scheduledSyncAt } from './collection-schedule.mjs';
 import { createLogisticsQueue } from './sync-logistics.mjs';
-import { stableId } from './store.mjs';
+import { byOrder, stableId } from './store.mjs';
 
 const INTERVAL = COLLECTION_COOLDOWN;
 const active = job => ['queued', 'running'].includes(job.state);
@@ -80,8 +80,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
   };
   function orderOutcome(job, result = {}) {
     const order = store.order(job.orderId);
-    const parcels = store.db.prepare("SELECT data FROM shipments WHERE account_id=? AND json_extract(data,'$.orderId')=?")
-      .all(job.accountId, job.orderId).map(row => JSON.parse(row.data));
+    const parcels = store.orderShipments(job.accountId, job.orderId);
     const state = ['error', 'unavailable', 'empty', 'ok'].find(value => parcels.some(s => s.logisticsState === value)
       || result.logisticsFailures?.some(failure => failure.state === value)) || 'unavailable';
     Object.assign(job, { dateState: order?.dateState || 'unknown', dateError: order?.dateError || '',
@@ -93,12 +92,8 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
   };
   const context = (accountId, orderId) => {
     const previous = store.collectionRows(accountId, orderId);
-    const byOrder = new Map();
-    for (const parcel of previous.shipments) {
-      if (!byOrder.has(parcel.orderId)) byOrder.set(parcel.orderId, []);
-      byOrder.get(parcel.orderId).push({ ...parcel, hidden: parcel.hidden || parcel.deleted });
-    }
-    const knownOrders = previous.orders.map(order => ({ ...order, shipments: byOrder.get(order.id) || [] }));
+    const parcels = byOrder(previous.shipments.map(parcel => ({ ...parcel, hidden: parcel.hidden || parcel.deleted })));
+    const knownOrders = previous.orders.map(order => ({ ...order, shipments: parcels.get(order.id) || [] }));
     const trackedOrderIds = activeKnownOrders(knownOrders, new Set(), knownOrders.length).map(o => o.platformOrderId);
     return { knownOrders, trackedOrderIds, ...(orderId ? { targetOrder: knownOrders[0] } : {}) };
   };
@@ -254,8 +249,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
               if (!item?.platformOrderId) return true;
               const order = store.order(stableId(accountId, account.platform, 'order', String(item.platformOrderId)));
               if (!order || order.archived || order.hidden || order.deleted) return false;
-              const parcels = store.db.prepare("SELECT data FROM shipments WHERE account_id=? AND json_extract(data,'$.orderId')=?")
-                .all(accountId, order.id).map(row => JSON.parse(row.data)).filter(parcel => !item.waybillNo || parcel.waybillNo === item.waybillNo);
+              const parcels = store.orderShipments(accountId, order.id).filter(parcel => !item.waybillNo || parcel.waybillNo === item.waybillNo);
               return !parcels.length || parcels.some(parcel => !parcel.picked && !parcel.hidden && !parcel.deleted);
             },
             changed: progress => { record.job.logisticsProgress = progress; persist(record); } }),

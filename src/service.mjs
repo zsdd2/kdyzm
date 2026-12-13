@@ -18,7 +18,7 @@ import { RecognitionAi } from './recognition-ai.mjs';
 import { createRecognitionApi } from './recognition-api.mjs';
 import { DiagnosticAccess } from './diagnostic-access.mjs';
 import { createDiagnosticApi } from './diagnostic-api.mjs';
-import { clientSnapshot, shipmentDetails } from './client-snapshot.mjs';
+import { createSnapshotReader, shipmentDetails } from './client-snapshot.mjs';
 import { ShipmentDeltas } from './shipment-delta.mjs';
 import { DeviceChanges } from './device-changes.mjs';
 import { quietUntil } from './collection-schedule.mjs';
@@ -47,7 +47,7 @@ async function bodyOf(req) {
 }
 function send(res, status, data, extra = {}) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra });
-  res.end(data === undefined ? undefined : JSON.stringify(data));
+  res.end(Buffer.isBuffer(data) ? data : JSON.stringify(data));
 }
 
 function appVersionHeader(versionCode) {
@@ -151,23 +151,19 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
   };
   const requestSync = id => jobs.request(id).done;
   const deltas = new ShipmentDeltas();
-  const readSnapshot = (current, requested = []) => {
+  const readSnapshot = createSnapshotReader(store, (current, filter) => {
     const rules = stations.stationRules(), logistics = logisticsRules.read();
-    const filter = requested.length ? requested : undefined;
-    const additional = { stationRulesVersion: rules.revision, stationRules: rules.stations, matchingFeedback: matchingFeedback.summary(current),
-      recognitionIssues: recognitionApi.issues(current, requested),
+    return { stationRulesVersion: rules.revision, stationRules: rules.stations, matchingFeedback: matchingFeedback.summary(current),
+      recognitionIssues: recognitionApi.issues(current, filter),
       serverLogisticsRulesVersion: logistics.revision,
       serverLogisticsRules: logistics.rules.map(({ id, name, enabled, kind, starts, end, keywords, origin }) =>
         ({ id, name, enabled, kind, starts, end, keywords, origin })),
       ...jobs.snapshot(current, filter) };
-    const snapshot = Object.assign(store.snapshot(current, filter, Buffer.byteLength(JSON.stringify(additional), 'utf8')), additional);
-    snapshot.capabilities = [...new Set([...(snapshot.capabilities || []), 'station_rule_receipts_v1', 'recognition_workflow_v1'])];
-    return snapshot;
-  };
+  });
   changes = new DeviceChanges({
     now,
     devices: () => store.devices(),
-    version: current => clientSnapshot(readSnapshot(current)).dataVersion,
+    version: (current, known) => readSnapshot(current, [], true, known).dataVersion,
     appVersion: () => appUpdates.versionCode(),
     canRead: (current, record) => store.canRead(current, record)
   });
@@ -601,19 +597,20 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
       if (path === '/v1/snapshot' && req.method === 'GET') {
         const requested = url.searchParams.getAll('accountId');
         requested.forEach(id => { if (!store.canFilterAccount(current, id)) fail(403, 'SCOPE_FORBIDDEN', '账号不在授权范围内'); });
-        let snapshot = readSnapshot(current, requested);
-        if (url.searchParams.get('view') === 'compact') {
-          const known = url.searchParams.get('dataVersion') || '';
-          if (!requested.length && req.headers['x-pickcode-delta'] === '1') {
-            snapshot.capabilities.push('shipment_delta_v1', 'hourly_changes_v1');
-            snapshot = deltas.response(current.id, known, clientSnapshot(snapshot, known));
-          } else snapshot = clientSnapshot(snapshot, known);
+        const compact = url.searchParams.get('view') === 'compact';
+        const known = url.searchParams.get('dataVersion') || '';
+        let snapshot = readSnapshot(current, requested, compact, known);
+        if (compact && !requested.length && req.headers['x-pickcode-delta'] === '1') {
+          snapshot.capabilities = [...snapshot.capabilities, 'shipment_delta_v1', 'hourly_changes_v1'];
+          snapshot = deltas.response(current.id, known, snapshot);
         }
         requestInfo.get(req).metadataOnly = snapshot.metadataOnly === true;
-        const etag = `"${hash(JSON.stringify(snapshot))}"`;
+        const body = Buffer.from(JSON.stringify(snapshot));
+        if (body.length > 4000000) fail(413, 'SNAPSHOT_TOO_LARGE', '订单数据超出单次同步容量，已保留本地记录');
+        const etag = `"${hash(body)}"`;
         const matches = (req.headers['if-none-match'] || '').split(',').map(t => t.trim().replace(/^W\//, '')).includes(etag);
-        const appVersion = url.searchParams.get('view') === 'compact' ? await appUpdates.versionCode() : undefined;
-        send(res, matches ? 304 : 200, matches ? undefined : snapshot, {
+        const appVersion = compact ? await appUpdates.versionCode() : undefined;
+        send(res, matches ? 304 : 200, matches ? undefined : body, {
           ETag: etag, ...appVersionHeader(appVersion)
         }); return;
       }
