@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-async function until(check) { for (let n = 0; n < 100 && !check(); n++) await tick(); assert.ok(check(), 'expected asynchronous operation was reached'); }
+async function until(check, message = 'expected asynchronous operation was reached') {
+  // WebCrypto may still be running after hundreds of event loop turns on CI.
+  const deadline = performance.now() + 3000;
+  while (!check()) {
+    if (performance.now() >= deadline) assert.fail(message);
+    await delay(5);
+  }
+}
 async function legacy(t, patch = {}) {
   const previousChrome = globalThis.chrome, previousFetch = globalThis.fetch;
   const account = { id: 'a', platform: 'taobao', label: 'Synthetic', familyId: 'family', familyName: 'Synthetic', credentialVersion: 1, status: 'configured' };
@@ -54,12 +62,9 @@ test('a pending enable cannot undo a later pause or removal, even when server re
     await import('../cookie-extension/background.mjs');
     const dispatch = message => new Promise(resolve => listener(message, { id: 'test', url: 'chrome-extension://test/options.html' }, resolve));
     const request = async method => {
-      for (let n = 0; n < 50; n++) {
-        const index = pending.findIndex(item => item.method === method);
-        if (index !== -1) return pending.splice(index, 1)[0];
-        await new Promise(resolve => setImmediate(resolve));
-      }
-      throw Error('request not observed: ' + method);
+      const matches = item => item.method === method;
+      await until(() => pending.some(matches), 'request not observed: ' + method);
+      return pending.splice(pending.findIndex(matches), 1)[0];
     };
     for (const action of ['pause', 'remove', 'failed remove']) {
       storage = initial();
@@ -85,8 +90,7 @@ test('a pending enable cannot undo a later pause or removal, even when server re
     };
     const preview = dispatch({ action: 'previewSync', id: 'c' });
     (await request('GET')).resolve();
-    for (let n = 0; n < 100 && !cookieReads; n++) await new Promise(resolve => setImmediate(resolve));
-    assert.ok(cookieReads);
+    await until(() => cookieReads > 0, 'expected a Cookie read');
     const removing = dispatch({ action: 'remove', id: 'c' });
     const delayedDelete = await request('DELETE');
     releaseCookie();
@@ -217,7 +221,7 @@ for (const kind of ['manual-legacy', 'automatic-legacy', 'automatic-family']) te
   let pending;
   if (kind === 'manual-legacy') pending = s.call('sync'); else s.events.alarm({ name: 'cookie-sync-periodic' });
   assert.equal((await s.call('runtime:reload')).code, 'SYNC_IN_PROGRESS', 'register work before the first asynchronous read');
-  await until(() => posting);
+  await until(() => posting, `${kind} did not reach Cookie POST`);
   assert.equal((await s.call('runtime:reload')).code, 'SYNC_IN_PROGRESS'); assert.equal(s.reloads(), 0);
   release();
   if (pending) assert.equal((await pending).ok, true);
