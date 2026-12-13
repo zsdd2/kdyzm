@@ -72,6 +72,98 @@ test('overnight credential rotation waits for morning, and opening the app can r
   assert.deepEqual(calls, [account.id]);
 });
 
+for (const [platform, original] of Object.entries(COOKIES)) {
+  test(`${platform}: routine browser writes preserve expiry, only a renewed login resumes once`, async t => {
+    const calls = [];
+    const s = await setup(t, { collector: async (_account, cookie) => { calls.push(cookie); return { orders: [], shipments: [] }; } });
+    const a = s.account(platform), grant = await s.bind(a.id);
+    assert.equal((await s.confirm(grant, original)).status, 200);
+    const { store, jobs } = s.service;
+    store.updateAccount(a.id, { status: 'expired', error: 'expired', lastAttemptAt: TIME });
+    const updated = await s.write(grant.token, `${original}; view=1`, a.credentialVersion);
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data.job, undefined);
+    assert.equal(store.account(a.id).status, 'expired');
+    assert.equal(store.account(a.id).error, 'expired');
+    assert.equal(jobs.request(a.id, '', { onlyIfStale: true }), null);
+    assert.equal(jobs.request(a.id, '', { automatic: true }).job.state, 'expired');
+    const login = original.replace('LOGIN', 'RENEWED');
+    const renewed = await s.write(grant.token, login, updated.data.account.credentialVersion);
+    assert.equal(renewed.data.job.retryAt, TIME + 300000);
+    const latest = await s.write(grant.token, `${login}; view=2`, renewed.data.account.credentialVersion);
+    assert.equal(latest.data.job, undefined);
+    assert.deepEqual(calls, []);
+    s.advance(300000);
+    jobs.pump(a.id);
+    await Promise.all(jobs.running.values());
+    assert.deepEqual(calls, [`${login}; view=2`]);
+    assert.equal(store.account(a.id).status, 'ok');
+    const healthy = await s.write(grant.token, login.replace('RENEWED', 'NEXT'), latest.data.account.credentialVersion);
+    assert.equal(healthy.status, 200);
+    assert.equal(healthy.data.job, undefined);
+    assert.deepEqual(calls, [`${login}; view=2`]);
+  });
+}
+
+test('JD switching from dual login fields to one valid field rechecks an expired account', async t => {
+  const s = await setup(t), both = `${COOKIES.jd}; light_key=SYNTHETIC-JD-LIGHT`;
+  const a = s.account('jd', { cookie: both }), grant = await s.bind(a.id);
+  assert.equal((await s.confirm(grant, both)).status, 200);
+  s.service.store.updateAccount(a.id, { status: 'expired' });
+  const saved = await s.write(grant.token, JD_LIGHT_COOKIE, a.credentialVersion);
+  assert.equal(saved.status, 200);
+  assert.ok(saved.data.job);
+  await Promise.all(s.service.jobs.running.values());
+  assert.equal(s.service.store.account(a.id).status, 'ok');
+});
+
+test('ordinary browser updates during collection preserve the result without rolling back the browser write', async t => {
+  const gate = Promise.withResolvers();
+  t.after(gate.resolve);
+  const s = await setup(t, { collector: async (_account, cookie, options) => {
+    await gate.promise;
+    options.onCookieRefresh(`${cookie}; prior=1`);
+    return { orders: [{ platformOrderId: 'kept', title: 'fixture' }], shipments: [], refreshedCookie: cookie };
+  } });
+  const a = s.account(), grant = await s.bind(a.id);
+  assert.equal((await s.confirm(grant, COOKIES.taobao)).status, 200);
+  const { jobs, store } = s.service, record = jobs.request(a.id, '', { automatic: true });
+  await tick();
+  const latest = `${COOKIES.taobao}; view=latest`;
+  const result = await s.write(grant.token, latest, a.credentialVersion);
+  assert.equal(result.status, 200);
+  assert.equal(result.data.job, undefined);
+  assert.equal(store.account(a.id).status, 'syncing');
+  gate.resolve();
+  assert.equal((await record.done).state, 'completed');
+  await tick();
+  assert.equal(store.cookie(a.id), latest);
+  assert.equal(store.snapshot([a.id]).orders[0].platformOrderId, 'kept');
+  assert.equal(jobs.latest(a.id).state, 'completed');
+});
+
+test('a stale collector cannot overwrite the newer queued manual request after a login change', async t => {
+  const gate = Promise.withResolvers();
+  t.after(gate.resolve);
+  const s = await setup(t, { collector: async () => { await gate.promise; return { orders: [], shipments: [] }; } });
+  const a = s.account(), grant = await s.bind(a.id);
+  assert.equal((await s.confirm(grant, COOKIES.taobao)).status, 200);
+  const { jobs } = s.service, stale = jobs.request(a.id, '', { automatic: true });
+  await tick();
+  const update = await s.write(grant.token, COOKIES.taobao.replace('LOGIN', 'NEW'), a.credentialVersion);
+  assert.equal(update.status, 200);
+  const manual = jobs.request(a.id);
+  gate.resolve();
+  assert.equal((await stale.done).state, 'error');
+  await tick();
+  assert.equal(jobs.latest(a.id)?.id, manual.job.id);
+  assert.equal(jobs.latest(a.id).state, 'queued');
+  assert.equal(jobs.latest(a.id).automatic, false);
+  s.advance(300000);
+  jobs.pump(a.id);
+  assert.equal((await manual.done).state, 'completed');
+});
+
 test('three platform identities are parsed from headers, reject ambiguity, and require web login fields', () => {
   for (const [platform, cookie] of Object.entries(COOKIES)) assert.ok(cookieIdentity(platform, cookie));
   assert.equal(cookieIdentity('jd', COOKIES.jd), 'SYNTHETIC_JD_123456');

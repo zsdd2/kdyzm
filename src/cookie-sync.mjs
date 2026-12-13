@@ -1,9 +1,11 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { fail, hash, onlyKeys, secret, text } from './security.mjs';
+import { collectionVersion } from './collection-schedule.mjs';
 
 const PAIR_LIFETIME = 10 * 60000;
 const GRANT_LIFETIME = 90 * 86400000;
 const CONFIRM_LIFETIME = 5 * 60000;
+const LOGIN_FIELDS = { taobao: ['cookie2'], pdd: ['PDDAccessToken'], jd: ['thor', 'light_key'] };
 const accountSummary = ({ id, platform, label, familyId, familyName, credentialVersion, status }) =>
   ({ id, platform, label, familyId, familyName, credentialVersion, status });
 const connectionSummary = row => ({ id: row.id, name: row.name, platform: row.platform, accountId: row.account_id,
@@ -39,9 +41,14 @@ export function cookieIdentity(platform, cookie, requireLogin = true) {
   });
   if (!values.length) fail(400, 'COOKIE_IDENTITY_REQUIRED', '未读取到平台账号标识，请先登录');
   if (new Set(values).size !== 1) fail(400, 'COOKIE_IDENTITY_AMBIGUOUS', '浏览器包含冲突的平台账号标识，请退出其他账号后重新登录');
-  const loginFields = { taobao: ['cookie2'], pdd: ['PDDAccessToken'], jd: ['thor', 'light_key'] }[platform];
+  const loginFields = LOGIN_FIELDS[platform];
   if (requireLogin && !loginFields.some(name => fields.get(name) && !/\s/.test(fields.get(name)))) fail(400, 'COOKIE_LOGIN_REQUIRED', '缺少平台登录字段，请重新登录');
   return values[0];
+}
+
+function loginChanged(platform, previous, replacement) {
+  const before = cookieFields(previous), after = cookieFields(replacement);
+  return LOGIN_FIELDS[platform].some(field => (before.get(field) || '') !== (after.get(field) || ''));
 }
 
 export function createCookieSyncHandler({ store, jobs, configuration, now, rate, fixture, bodyOf, send, admin }) {
@@ -248,15 +255,15 @@ export function createCookieSyncHandler({ store, jobs, configuration, now, rate,
     db.prepare(`UPDATE cookie_sync_connections SET identity_hash=?,identity_hint=?,last_sync_at=?,
       confirmation_hash='',confirmation_digest='',confirmation_expires_at=0 WHERE id=?`).run(identity.digest, identity.hint, now(), row.id);
   };
-  const syncResult = (row, changed, authorize) => {
+  const syncResult = (row, changed, authorize, collect = changed) => {
     const account = store.account(row.account_id);
     let job;
-    if (changed) {
-      const running = jobs.running.get(account.id), version = store.account(account.id).credentialVersion;
+    if (collect) {
+      const running = jobs.running.get(account.id), version = collectionVersion(account);
       if (running) {
         // Recheck the original grant after the replaced collector finishes; accepted shared jobs remain scheduler-owned.
         void running.then(() => {
-          if (closed || store.account(account.id)?.credentialVersion !== version) return;
+          if (closed || collectionVersion(store.account(account.id)) !== version) return;
           try { authorize(); jobs.request(account.id, '', { automatic: true }); } catch { /* Revocation or shutdown cancels the deferred request. */ }
         }).catch(() => {});
       } else job = jobs.request(account.id, '', { automatic: true }).job;
@@ -274,11 +281,19 @@ export function createCookieSyncHandler({ store, jobs, configuration, now, rate,
       || row.confirmation_version !== account.credentialVersion || row.confirmation_expires_at <= now())) {
       fail(409, 'COOKIE_CONFIRMATION_REQUIRED', '首次同步请预览并确认角色与平台账号');
     }
-    const changed = store.cookie(account.id) !== body.cookie;
-    if (changed) rate.check(`cookie-write:${rateKey}`, 6, 60000);
-    if (changed) store.saveAccount({ cookie: body.cookie }, account.id, fixture, { preserveSyncSchedule: true });
+    const previous = store.cookie(account.id), changed = previous !== body.cookie;
+    let collect = false;
+    if (changed) {
+      rate.check(`cookie-write:${rateKey}`, 6, 60000);
+      const renewed = loginChanged(account.platform, previous, body.cookie);
+      const initial = !row.identity_hash && account.status !== 'expired';
+      const sameSession = !initial && !renewed;
+      collect = initial || renewed && (account.status === 'expired' || jobs.running.has(account.id));
+      store.saveAccount({ cookie: body.cookie }, account.id, fixture, { preserveSyncSchedule: true, sameSession });
+      if (!sameSession) jobs.replaceSession(account);
+    }
     bindIdentity(row, identity);
-    return syncResult(row, changed, authorize);
+    return syncResult(row, changed, authorize, collect);
   };
 
   const handler = async (req, res, url) => {

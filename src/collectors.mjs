@@ -8,16 +8,14 @@ import { normalizeTaobaoPickupCode } from './taobao-pickup-code.mjs';
 import { activeKnownOrders, activeKnownParcels, isActiveKnownOrder, anchorTaobaoEventTimes, corroborateTaobaoEventTimes, doorstepEvidence, eventStatus, homeDeliveryCompleted, logisticsEventTimeIssue, logisticsTimestamp, logisticsTimePrecision, normalizeLogisticsEvents, orderTimePrecision, pddShippingEvents, pickupCycleReset, pickupEvidence, taobaoDetailDateEvidence, taobaoStageEvents, taobaoTimeAnchorCandidate, taobaoTransitEvents } from './collector-enrichment.mjs';
 import { jdShipmentStatus } from './shipment-lifecycle.mjs';
 import { detailCandidates, pddShippingAlert } from './collector-dispatch.mjs';
-import { quietUntil } from './collection-schedule.mjs';
+import { collectionFetch, CollectorError, rejection } from './collection-spacing.mjs';
+export { CollectorError };
 
 const APPKEY = '12574478';
 const UA = 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/105.0.0.0 Mobile Safari/537.36';
 const HOSTS = new Set(['h5api.m.taobao.com', 'pages-g.m.taobao.com', 'buyertrade.taobao.com', 'mobile.yangkeduo.com', 'api.m.jd.com']);
 const CARRIERS = { YTO: '圆通速递', ZTO: '中通快递', STO: '申通快递', YUNDA: '韵达速递', SF: '顺丰速运', EMS: 'EMS', JD: '京东物流', JTSD: '极兔速递', HTKY: '百世快递', YZPY: '邮政快递包裹' };
 
-export class CollectorError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
-}
 const expired = () => { throw new CollectorError('ACCOUNT_EXPIRED', '平台登录态已失效，请在后台更新 Cookie'); };
 const upstream = () => { throw new CollectorError('UPSTREAM_ERROR', '平台接口暂不可用，请稍后重试'); };
 const asText = value => typeof value === 'string' || typeof value === 'number' ? String(value) : '';
@@ -48,19 +46,12 @@ export function timestamp(value) {
 export async function platformRequest(url, cookie, { fetchImpl = fetch, method = 'GET', body, headers = {}, encoding = 'utf-8' } = {}) {
   const target = new URL(url);
   if (target.protocol !== 'https:' || !HOSTS.has(target.hostname)) throw new CollectorError('INVALID_UPSTREAM', '不支持的平台接口');
-  const response = await fetchImpl(url, { method, body, redirect: 'error', signal: AbortSignal.timeout(20000),
+  // Start the HTTP timeout when fetch reads the signal, after any platform wait.
+  let signal;
+  const response = await fetchImpl(url, { method, body, redirect: 'error', get signal() { return signal ??= AbortSignal.timeout(20000); },
     headers: { 'User-Agent': UA, Accept: 'application/json, text/plain, */*', 'Accept-Language': 'zh-CN,zh;q=0.9', Cookie: cookie, ...headers } });
-  if ([401, 403].includes(response.status)) {
-    if (response.status === 401) expired();
-    throw new CollectorError('UPSTREAM_BLOCKED', '平台拒绝访问或触发风控，请稍后重试');
-  }
-  if (response.status === 429) {
-    const error = new CollectorError('UPSTREAM_RATE_LIMITED', '平台请求频率受限，请稍后重试');
-    const retryAfter = response.headers.get('retry-after');
-    const delay = /^\d+(?:\.\d+)?$/.test(retryAfter || '') ? Number(retryAfter) * 1000 : Date.parse(retryAfter || '') - Date.now();
-    if (Number.isFinite(delay) && delay > 0) error.retryAfterMs = Math.min(delay, 15 * 60 * 1000);
-    throw error;
-  }
+  const error = rejection(response);
+  if (error) throw error;
   if (!response.ok) upstream();
   const limit = 5 * 1024 * 1024;
   if (Number(response.headers.get('content-length')) > limit) upstream();
@@ -87,7 +78,8 @@ async function parallelLogistics(items, collect, { concurrency = 2, onResult } =
   return results;
 }
 function mustStopLogistics(error, durable) {
-  return ['ACCOUNT_EXPIRED', 'UPSTREAM_BLOCKED', 'UPSTREAM_RATE_LIMITED', 'COLLECTION_QUIET'].includes(error.code)
+  return ['ACCOUNT_EXPIRED', 'ACCOUNT_DISABLED', 'ACCOUNT_CHANGED', 'SERVICE_STOPPING',
+    'UPSTREAM_BLOCKED', 'UPSTREAM_RATE_LIMITED', 'COLLECTION_QUIET', 'COLLECTION_PAUSED'].includes(error.code)
     || durable && (error.code === 'UPSTREAM_ERROR' || ['TimeoutError', 'AbortError', 'TypeError'].includes(error.name));
 }
 function json(text) {
@@ -1017,17 +1009,16 @@ async function collectJd(cookie, { fetchImpl, now, maxPages, knownOrders = [], t
   return { orders, shipments, orderUpdates, logisticsFailures, warnings: [...new Set(warnings)], refreshedCookie: session.cookie };
 }
 
-export function createCollector({ fetchImpl = fetch, now = Date.now, maxPages = 5, getLogisticsRules } = {}) {
+export function createCollector({ fetchImpl = fetch, now = Date.now, maxPages = 5, getLogisticsRules, spacing } = {}) {
   return async (account, cookie, { trackedOrderIds = [], knownOrders = [], targetOrder, runLogistics = parallelLogistics,
-    onProgress, durableLogistics = false, onCookieRefresh, automatic = false, incremental = automatic } = {}) => {
+    onProgress, durableLogistics = false, onCookieRefresh, beforePlatformRequest, onPlatformRequest, onPlatformRejection,
+    automatic = false, incremental = automatic, paced = automatic } = {}) => {
     if (targetOrder && !isActiveKnownOrder(targetOrder)) return { orders: [], orderUpdates: [], shipments: [], logisticsFailures: [], warnings: [] };
     const rules = getLogisticsRules ? JSON.parse(JSON.stringify(getLogisticsRules())) : undefined;
     const options = { now, maxPages, trackedOrderIds, knownOrders: targetOrder ? [targetOrder] : knownOrders, targetOrder, rules, runLogistics,
       incremental, durableLogistics, onCookieRefresh,
-      fetchImpl: automatic ? (...args) => {
-        if (quietUntil(now())) throw new CollectorError('COLLECTION_QUIET', '夜间暂停自动采集');
-        return fetchImpl(...args);
-      } : fetchImpl,
+      fetchImpl: collectionFetch({ fetchImpl, now, platform: account.platform, automatic, paced, spacing,
+        beforePlatformRequest, onPlatformRequest, onPlatformRejection }),
       onProgress: onProgress ? result => onProgress({ ...structuredClone(result), ...(rules ? { logisticsRules: rules } : {}) }) : undefined };
     const collect = { taobao: collectTaobao, pdd: collectPdd, jd: collectJd }[account.platform];
     if (!collect) throw new CollectorError('INVALID_PLATFORM', '不支持的授权平台');

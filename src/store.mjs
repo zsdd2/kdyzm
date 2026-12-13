@@ -9,7 +9,7 @@ import { PickupCompletionStore } from './pickup-completion-store.mjs';
 import { effectivePicked, pickupCompletionState } from './pickup-completion.mjs';
 import { normalizeRetentionFields, orderRetention, retainedSignedShipment, validRetentionDate } from './order-retention.mjs';
 import { cookieIdentity } from './cookie-sync.mjs';
-import { accountSchedule, migrateSchedule } from './collection-schedule.mjs';
+import { accountSchedule, accountSession, migrateSchedule } from './collection-schedule.mjs';
 import { jdShipmentStatus, retainMilestoneEvents, shippingEvidence, shippingEvent } from './shipment-lifecycle.mjs';
 import { normalizeProductImageUrl } from './product-image.mjs';
 import { prepareUpgradeBackup } from './upgrade-backup.mjs';
@@ -577,7 +577,7 @@ export class Store {
     const allowed = ids && new Set(ids);
     return this.db.prepare('SELECT data FROM accounts ORDER BY id').all().map(parse).filter(a => !allowed || allowed.has(a.id)).map(a => this.accountFamily(a));
   }
-  saveAccount(body, id = randomUUID(), fixture = false, { preserveSyncSchedule = false, inTransaction = false } = {}) {
+  saveAccount(body, id = randomUUID(), fixture = false, { preserveSyncSchedule = false, sameSession = false, inTransaction = false } = {}) {
     if (inTransaction && !this.db.isTransaction) throw new Error('saveAccount requires an active transaction');
     onlyKeys(body, ['platform', 'label', 'cookie', 'enabled', 'intervalMinutes', 'familyId']);
     const old = this.account(id);
@@ -599,11 +599,10 @@ export class Store {
     }
     const data = { id, platform, label, familyId, familyName: this.family(familyId)?.name || '',
       familyAssigned: !!(familyId || old?.familyAssigned || old?.familyId), enabled: body.enabled ?? old?.enabled ?? true,
-      status: body.cookie !== undefined || !old ? 'configured' : old.status, lastSuccessAt: old?.lastSuccessAt || 0,
+      ...accountSession(old, familyId, body.cookie !== undefined, sameSession),
+      lastSuccessAt: old?.lastSuccessAt || 0,
       ...accountSchedule(platform, this.now(), old, body.cookie !== undefined && !preserveSyncSchedule),
-      error: body.cookie !== undefined ? '' : old?.error || '', revision: this.revision(), fixture,
-      // Ownership changes also invalidate results collected under the previous scope.
-      credentialVersion: (old?.credentialVersion || 0) + (body.cookie !== undefined || !old || familyId !== old.familyId ? 1 : 0),
+      revision: this.revision(), fixture,
       warnings: old?.warnings || [] };
     const save = () => {
       this.db.prepare('INSERT INTO accounts VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,credential=excluded.credential').run(id, JSON.stringify(data), credential);
@@ -625,7 +624,7 @@ export class Store {
     const row = this.db.prepare('SELECT credential FROM accounts WHERE id=?').get(id);
     return row && decryptCookie(row.credential, this.key, id);
   }
-  refreshCookie(id, cookie) {
+  refreshCookie(id, cookie, expectedVersion) {
     const account = this.account(id);
     let identity;
     try { identity = cookieIdentity(account.platform, this.cookie(id), false); }
@@ -636,7 +635,9 @@ export class Store {
       try { nextIdentity = cookieIdentity(account.platform, cookie); } catch { /* Reject incomplete rotations below. */ }
       if (nextIdentity !== identity) fail(409, 'ACCOUNT_EXPIRED', '平台登录信息已失效，请重新同步登录信息');
     }
-    this.db.prepare('UPDATE accounts SET credential=? WHERE id=?').run(encryptCookie(cookie, this.key, id), id);
+    if (expectedVersion === undefined || expectedVersion === account.credentialVersion) {
+      this.db.prepare('UPDATE accounts SET credential=? WHERE id=?').run(encryptCookie(cookie, this.key, id), id);
+    }
   }
   updateAccount(id, fields) {
     const account = this.account(id);

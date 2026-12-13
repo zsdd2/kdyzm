@@ -2,6 +2,19 @@ const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
 const PLATFORMS = ['jd', 'pdd', 'taobao'];
 export const COLLECTION_COOLDOWN = 5 * MINUTE;
+export const collectionVersion = account => account?.collectionVersion ?? account?.credentialVersion;
+
+export function accountSession(old, familyId, replacing, sameSession) {
+  const changed = !old || old.familyId !== familyId || replacing;
+  const credentialVersion = (old?.credentialVersion || 0) + Number(changed);
+  // Browser writes always advance CAS. Only a confirmed, unchanged login may keep in-flight work.
+  const keep = !changed || sameSession && old && old.familyId === familyId;
+  return {
+    credentialVersion, ...(keep && collectionVersion(old) !== credentialVersion ? { collectionVersion: collectionVersion(old) } : {}),
+    status: !old || replacing && !keep ? 'configured' : old.status,
+    error: replacing && !keep ? '' : old?.error || '',
+  };
+}
 
 export function quietUntil(now) {
   const elapsed = (now + 8 * HOUR) % (24 * HOUR);

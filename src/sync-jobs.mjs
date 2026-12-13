@@ -2,13 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { fail } from './security.mjs';
 import { activeKnownOrders } from './collector-enrichment.mjs';
 import { createCollectionPlanner } from './collection-planner.mjs';
-import { COLLECTION_COOLDOWN, isCollectionStale, quietUntil, scheduledPlatform, scheduledSyncAt } from './collection-schedule.mjs';
+import { createCollectionTraffic } from './collection-traffic.mjs';
+import { COLLECTION_COOLDOWN, collectionVersion, isCollectionStale, quietUntil, scheduledPlatform, scheduledSyncAt } from './collection-schedule.mjs';
 import { createLogisticsQueue } from './sync-logistics.mjs';
 import { stableId } from './store.mjs';
 
 const INTERVAL = COLLECTION_COOLDOWN;
 const active = job => ['queued', 'running'].includes(job.state);
 const incremental = job => job.automatic || !!job.onlyIfStale;
+const observesQuiet = job => job.automatic || job.onlyIfStale && !job.nightOpen;
 const safeError = error => ({ ACCOUNT_EXPIRED: '平台登录态已失效，请在后台更新登录信息',
   UPSTREAM_RATE_LIMITED: '平台暂时限流，已保存进度并等待重试',
   UPSTREAM_BLOCKED: '平台拒绝访问或触发风控，请稍后重试', UPSTREAM_FORMAT: '平台返回字段暂不可解析，已保留原记录',
@@ -35,12 +37,16 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
   const records = new Map(), scopes = new Map(), queues = new Map(), timers = new Map(), running = new Map();
   const logistics = createLogisticsQueue({ store, now });
   const planner = createCollectionPlanner(store);
+  const traffic = createCollectionTraffic(store.db);
   store.db.exec(`CREATE TABLE IF NOT EXISTS sync_job_summaries (
     account_id TEXT NOT NULL REFERENCES accounts(id), order_id TEXT NOT NULL, account_version INTEGER NOT NULL,
     data TEXT NOT NULL, updated_at INTEGER NOT NULL, active INTEGER NOT NULL,
     PRIMARY KEY(account_id,order_id));`);
   let closed = false;
   const persist = record => {
+    // A replaced collector may finish after its successor has already been queued.
+    const current = scopes.get(`${record.job.accountId}:${record.job.orderId}`);
+    if (current && current !== record) return;
     record.job.updatedAt = Math.max(now(), record.job.createdAt || 0, (record.job.updatedAt || 0) + 1);
     store.transaction(() => {
       store.db.prepare(`INSERT INTO sync_job_summaries VALUES(?,?,?,?,?,?) ON CONFLICT(account_id,order_id)
@@ -83,7 +89,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
   }
   const saved = (accountId, orderId) => {
     const row = store.db.prepare('SELECT account_version,data FROM sync_job_summaries WHERE account_id=? AND order_id=?').get(accountId, orderId);
-    return row && row.account_version === store.account(accountId)?.credentialVersion ? JSON.parse(row.data) : null;
+    return row && row.account_version === collectionVersion(store.account(accountId)) ? JSON.parse(row.data) : null;
   };
   const context = (accountId, orderId) => {
     const previous = store.collectionRows(accountId, orderId);
@@ -96,56 +102,87 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
     const trackedOrderIds = activeKnownOrders(knownOrders, new Set(), knownOrders.length).map(o => o.platformOrderId);
     return { knownOrders, trackedOrderIds, ...(orderId ? { targetOrder: knownOrders[0] } : {}) };
   };
-  function makeManual(job, account) {
+  function makeManual(job, account, foreground = false) {
     job.automatic = false;
-    job.retryAt = Math.max(job.resumeAt ?? job.retryAt ?? 0, account.lastAttemptAt ? account.lastAttemptAt + INTERVAL : 0);
+    // A recovered job that never started has no retry penalty. Drop its automatic slot and daily quota wait.
+    const backoff = job.startedAt ? job.resumeAt ?? job.retryAt ?? 0 : 0;
+    job.retryAt = Math.max(backoff, account.lastAttemptAt ? account.lastAttemptAt + INTERVAL : 0);
     delete job.onlyIfStale;
+    delete job.nightOpen;
     delete job.resumeAt;
     delete job.manualPending;
     delete job.detailBatch;
+    if (foreground) {
+      job.onlyIfStale = true;
+      job.nightOpen = !!quietUntil(now());
+      return;
+    }
     // A fresh full pass must not replay the incremental pass's completed checkpoints.
     if (!job.orderId && job.startedAt) {
       logistics.clearCompleted(job.id);
       for (const field of ['logisticsProgress', 'firstResultAt', 'dateState', 'dateError', 'logisticsState', 'logisticsError']) delete job[field];
     }
   }
+  function renew(record, account) {
+    logistics.clear(record.job.id);
+    for (const field of ['logisticsProgress', 'retryCount', 'throttled', 'continuation']) delete record.job[field];
+    record.accountVersion = collectionVersion(account);
+  }
+  function replaceSession(previous) {
+    const account = store.account(previous.id);
+    if (!account || account.familyId !== previous.familyId) return;
+    for (const record of records.values()) {
+      if (record.job.accountId !== account.id || record.job.state !== 'queued' || record.accountVersion !== collectionVersion(previous)) continue;
+      renew(record, account);
+      persist(record);
+    }
+  }
+  function waitingForQuota(job, time) {
+    return job.automatic && !job.orderId && !job.startedAt && planner.quotaUsed(job.accountId, time);
+  }
   function pump(accountId) {
     if (closed || running.has(accountId)) return;
     clearTimeout(timers.get(accountId)); timers.delete(accountId);
     const queue = queues.get(accountId) || [];
     if (!queue.length) return;
-    if (queue[0].job.automatic && (quietUntil(now()) || queue[0].job.resumeAt != null)) {
-      const manual = queue.findIndex(record => !record.job.automatic);
+    if (incremental(queue[0].job)) {
+      const manual = queue.findIndex(record => !incremental(record.job));
       if (manual > 0) queue.unshift(...queue.splice(manual, 1));
+      else if (queue[0].job.automatic) {
+        const foreground = queue.findIndex(record => record.job.onlyIfStale);
+        if (foreground > 0) queue.unshift(...queue.splice(foreground, 1));
+        else if (queue.length > 1 && waitingForQuota(queue[0].job, now())) queue.push(queue.shift());
+      }
     }
     const record = queue[0], account = store.account(accountId);
     if (!account?.enabled) {
       queue.shift(); Object.assign(record.job, { state: 'disabled', retryAt: 0, error: '账号同步已关闭，请先在后台启用' });
       finish(record); pump(accountId); return;
     }
+    if (incremental(record.job) && account.status === 'expired') {
+      queue.shift(); Object.assign(record.job, { state: 'expired', retryAt: 0, error: safeError({ code: 'ACCOUNT_EXPIRED' }) });
+      finish(record); pump(accountId); return;
+    }
     const batch = record.job.detailBatch;
     const inBatch = batch && batch <= account.lastAttemptAt && now() - batch < INTERVAL;
     const cooldown = account.lastAttemptAt && !inBatch ? account.lastAttemptAt + INTERVAL : 0;
-    const due = record.job.continuation ? record.job.retryAt || 0 : cooldown;
-    const morning = record.job.automatic && (quietUntil(now()) || quietUntil(due));
+    const earliest = incremental(record.job) ? planner.automaticAfter(account, record.job, now()) : 0;
+    const due = Math.max(earliest, record.job.continuation ? record.job.retryAt || 0 : cooldown);
+    const morning = observesQuiet(record.job) && (quietUntil(now()) || quietUntil(due));
     if (morning && record.job.resumeAt == null) record.job.resumeAt = due;
     const slot = morning ? scheduledSyncAt(account.platform, morning - 1) : 0;
-    const retryAt = record.job.resumeAt == null ? due : Math.max(slot, cooldown, record.job.retryAt, record.job.resumeAt);
+    const retryAt = record.job.resumeAt == null ? due : Math.max(slot, due, cooldown, record.job.retryAt, record.job.resumeAt);
     if (retryAt > now()) {
       if (record.job.retryAt !== retryAt) { record.job.retryAt = retryAt; persist(record); }
       timers.set(accountId, setTimeout(() => pump(accountId), retryAt - now()).unref()); return;
     }
     queue.shift();
     delete record.job.resumeAt;
-    if (batch && (account.status === 'expired' || account.credentialVersion !== record.accountVersion)) {
+    if (batch && collectionVersion(account) !== record.accountVersion) {
       Object.assign(record.job, { state: 'disabled', retryAt: 0, error: '订单或账号状态已变化，已取消本次自动查询' });
       finish(record); pump(accountId); return;
     }
-    if (record.accountVersion !== account.credentialVersion) {
-      logistics.clear(record.job.id);
-      for (const field of ['logisticsProgress', 'retryCount', 'throttled', 'continuation']) delete record.job[field];
-    }
-    record.accountVersion = account.credentialVersion;
+    if (record.accountVersion !== collectionVersion(account)) renew(record, account);
     const resumed = !!record.job.startedAt;
     Object.assign(record.job, { state: 'running', retryAt: 0, startedAt: now(), error: '',
       familyId: (record.job.orderId ? store.order(record.job.orderId) : account)?.familyId || '' });
@@ -169,7 +206,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
           if (closed) throw Object.assign(new Error('Service stopping'), { code: 'SERVICE_STOPPING' });
           const current = store.account(accountId);
           if (!current?.enabled) throw Object.assign(new Error('Account disabled'), { code: 'ACCOUNT_DISABLED' });
-          if (current.credentialVersion !== account.credentialVersion) throw Object.assign(new Error('Account changed'), { code: 'ACCOUNT_CHANGED' });
+          if (collectionVersion(current) !== collectionVersion(account)) throw Object.assign(new Error('Account changed'), { code: 'ACCOUNT_CHANGED' });
         };
         const importDelta = (data, partial = true) => {
           valid();
@@ -191,13 +228,25 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
           } catch { /* Retry on the next import. */ }
           fullResult(record.job, delta);
         };
+        const paced = incremental(record.job);
         const result = await collector(account, store.cookie(accountId), { ...options, durableLogistics: true, automatic: record.job.automatic,
-          incremental: incremental(record.job),
+          incremental: paced, paced,
+          beforePlatformRequest: () => {
+            valid();
+            if (paced && planner.pausedUntil(account.platform, now())) {
+              throw Object.assign(new Error('Platform paused'), { code: 'COLLECTION_PAUSED' });
+            }
+            if (observesQuiet(record.job) && quietUntil(now())) throw Object.assign(new Error('Quiet hours'), { code: 'COLLECTION_QUIET' });
+          },
+          onPlatformRejection: error => { error.pauseUntil = planner.pauseOnRejection(account.platform, error, now()); },
+          onPlatformRequest: () => traffic.record(accountId, now(), record.job.automatic ? 'automatic' : record.job.onlyIfStale ? 'foreground' : 'manual'),
           onCookieRefresh: cookie => {
             const current = store.account(accountId);
-            if (!current?.enabled || current.credentialVersion !== account.credentialVersion) throw Object.assign(new Error('Account changed'), { code: 'ACCOUNT_CHANGED' });
+            if (!current?.enabled || collectionVersion(current) !== collectionVersion(account)) {
+              throw Object.assign(new Error('Account changed'), { code: 'ACCOUNT_CHANGED' });
+            }
             // Persist session rotation even during shutdown; it must never enter task checkpoints or snapshots.
-            store.refreshCookie(accountId, cookie);
+            store.refreshCookie(accountId, cookie, account.credentialVersion);
           },
           onProgress: delta => importDelta(delta),
           runLogistics: (items, worker, settings) => logistics.run(record, items, worker, settings, { valid,
@@ -212,27 +261,29 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
             changed: progress => { record.job.logisticsProgress = progress; persist(record); } }),
         });
         valid();
-        if (result.refreshedCookie) store.refreshCookie(accountId, result.refreshedCookie);
+        if (result.refreshedCookie) store.refreshCookie(accountId, result.refreshedCookie, account.credentialVersion);
         importDelta(result, false);
         planner.completed(account, record.job, context(accountId, record.job.orderId).knownOrders, now(), checked);
         try { onCompleted(accountId); } catch { /* Cached classification is refreshed on the next sync. */ }
         record.job.state = 'completed';
         if (record.job.orderId) orderOutcome(record.job, result); else fullResult(record.job, result);
       } catch (error) {
-        if (store.account(accountId)?.credentialVersion !== account.credentialVersion) {
+        if (collectionVersion(store.account(accountId)) !== collectionVersion(account)) {
           Object.assign(record.job, { state: 'error', error: '账号登录信息已更新，请重新刷新' }); return;
         }
         if (error.code === 'ACCOUNT_DISABLED') {
           Object.assign(record.job, { state: 'disabled', retryAt: 0, error: '账号同步已关闭，请先在后台启用' }); return;
         }
-        const quiet = error.code === 'COLLECTION_QUIET';
-        if (quiet || error.code === 'SERVICE_STOPPING' || error.logisticsRetryable && (record.job.retryCount || 0) < 3) {
-          const attempt = (record.job.retryCount || 0) + (closed || quiet ? 0 : 1);
+        const deferred = ['COLLECTION_QUIET', 'COLLECTION_PAUSED', 'SERVICE_STOPPING'].includes(error.code);
+        const pause = error.pauseUntil ?? planner.pauseOnRejection(account.platform, error, now());
+        if (deferred || error.logisticsRetryable && (record.job.retryCount || 0) < 3) {
+          const attempt = (record.job.retryCount || 0) + (deferred ? 0 : 1);
           const throttle = ['UPSTREAM_BLOCKED', 'UPSTREAM_RATE_LIMITED'].includes(error.code);
           const delay = Math.min(15 * 60000, Math.max(Number(error.retryAfterMs) || 0, throttle ? INTERVAL : 15000 * 2 ** (attempt - 1)));
+          delete record.job.nightOpen;
           Object.assign(record.job, { state: 'queued', continuation: true, retryCount: attempt,
-            throttled: record.job.throttled || throttle, retryAt: closed || quiet ? now() : now() + delay,
-            error: closed || quiet ? '' : '部分查询暂未完成，已保存进度，将自动继续' });
+            throttled: record.job.throttled || throttle, retryAt: deferred ? now() : Math.max(now() + delay, incremental(record.job) ? pause : 0),
+            error: deferred ? '' : '部分查询暂未完成，已保存进度，将自动继续' });
           continuing = true;
           return;
         }
@@ -263,15 +314,16 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
     if (!account) fail(404, 'NOT_FOUND', '账号不存在');
     if (orderId && store.order(orderId)?.accountId !== accountId) fail(403, 'SCOPE_FORBIDDEN', '订单不在授权范围内');
     const waiting = queues.get(accountId) || [];
-    if (onlyIfStale && (!isCollectionStale(account, now()) || running.has(accountId)
+    if (onlyIfStale && (planner.pausedUntil(account.platform, now()) || !isCollectionStale(account, now()) || running.has(accountId)
       || waiting.some(record => !record.job.automatic || !quietUntil(now())))) return null;
     const key = `${accountId}:${orderId}`, existing = scopes.get(key);
-    if (existing && existing.accountVersion === account.credentialVersion && (active(existing.job) || (account.enabled && existing.job.state === 'cooldown' && existing.job.retryAt > now()))) {
+    const cooling = account.enabled && existing?.job.state === 'cooldown' && existing.job.retryAt > now();
+    if (existing && existing.accountVersion === collectionVersion(account) && (active(existing.job) || cooling)) {
       const job = existing.job;
       if (!automatic && incremental(job) && active(job) && !job.manualPending) {
         // One durable record per scope: a click after candidate selection needs a second pass.
         if (job.state === 'running') job.manualPending = true;
-        else makeManual(job, account);
+        else makeManual(job, account, onlyIfStale);
         persist(existing);
       }
       if (job.state === 'queued') pump(accountId);
@@ -292,13 +344,13 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
     const previousTime = store.db.prepare('SELECT updated_at FROM sync_job_summaries WHERE account_id=? AND order_id=?').get(accountId, orderId)?.updated_at || 0;
     const job = { id: randomUUID(), accountId, orderId, resumeVersion: 1, familyId: (orderId ? store.order(orderId) : account)?.familyId || '', state,
       createdAt: Math.max(now(), previousTime + 1), automatic, ...(detailBatch ? { detailBatch } : {}),
-      ...(onlyIfStale && !quietUntil(now()) ? { onlyIfStale: true } : {}),
+      ...(onlyIfStale ? { onlyIfStale: true, nightOpen: !!quietUntil(now()) } : {}),
       retryAt: state !== 'disabled' && (retryAt > now() || inFlight || state === 'cooldown') ? Math.max(retryAt, now() + (queue.length >= 25 ? INTERVAL : 0)) : 0,
       error: state === 'disabled' ? '账号同步已关闭，请先在后台启用' : state === 'cooldown' ? '账号等待任务已满，本次未排队，请稍后重新获取' : '' };
-    const record = makeRecord(job, account.credentialVersion);
+    const record = makeRecord(job, collectionVersion(account));
     const full = scopes.get(`${accountId}:`);
     // Keep the order's own authorization scope while joining a full refresh that covers its active parcels.
-    if (account.enabled && orderId && full && !incremental(full.job) && full.accountVersion === account.credentialVersion && active(full.job)
+    if (account.enabled && orderId && full && !incremental(full.job) && full.accountVersion === collectionVersion(account) && active(full.job)
       && activeKnownOrders(context(accountId, orderId).knownOrders, new Set(), 1).length) {
       Object.assign(job, { parentJobId: full.job.id, state: full.job.state, retryAt: full.job.retryAt || 0 });
       persist(record); return record;
@@ -307,7 +359,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
       const covered = new Set(activeKnownOrders(context(accountId, '').knownOrders, new Set(), Number.MAX_SAFE_INTEGER).map(order => order.id));
       for (let index = queue.length - 1; index >= 0; index--) {
         const pending = queue[index];
-        if (pending.accountVersion === account.credentialVersion && covered.has(pending.job.orderId)) {
+        if (pending.accountVersion === collectionVersion(account) && covered.has(pending.job.orderId)) {
           queue.splice(index, 1);
           Object.assign(pending.job, { parentJobId: job.id, retryAt: job.retryAt }); persist(pending);
         }
@@ -319,7 +371,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
   }
   for (const row of store.db.prepare('SELECT account_version,data FROM sync_job_summaries WHERE active=1 ORDER BY updated_at').all()) {
     const job = JSON.parse(row.data), account = store.account(job.accountId);
-    if (job.resumeVersion === 1 && account?.enabled && account.credentialVersion === row.account_version) {
+    if (job.resumeVersion === 1 && account?.enabled && collectionVersion(account) === row.account_version) {
       // Older summaries cannot distinguish scheduled work from a manual request.
       job.automatic ??= true;
       if (job.manualPending) makeManual(job, account);
@@ -330,7 +382,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
     } else {
       Object.assign(job, { state: 'error', retryAt: 0, finishedAt: now(), error: '服务重启中断了采集，请重新刷新' });
       persist({ job, accountVersion: row.account_version });
-      if (account?.credentialVersion === row.account_version) store.updateAccount(job.accountId, { status: 'error', error: job.error });
+      if (collectionVersion(account) === row.account_version) store.updateAccount(job.accountId, { status: 'error', error: job.error });
       logistics.clear(job.id);
     }
   }
@@ -348,19 +400,24 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
   }
   // Delay recovery until the service has finished constructing its import callbacks.
   queueMicrotask(() => { for (const id of queues.keys()) pump(id); });
-  return { running, request, pump,
-    schedule: id => planner.summary(id, now()),
+  return { running, request, pump, replaceSession,
+    schedule(id) {
+      const time = now();
+      return { ...planner.summary(id, time), requests: traffic.summary(id, time) };
+    },
     runDue() {
       if (closed) return [];
       const time = now();
       if (quietUntil(time)) return [];
       const platform = scheduledPlatform(time), accounts = store.accounts();
+      if (planner.pausedUntil(platform, time)) return [];
       // A late timer or restart must not bunch adjacent platforms together.
       if (accounts.some(account => account.platform !== platform && account.lastAttemptAt && time - account.lastAttemptAt < INTERVAL)) return [];
       const started = [];
       for (const account of accounts) {
         if (!account.enabled || account.status === 'expired' || account.platform !== platform || running.has(account.id)
-          || queues.get(account.id)?.length || account.lastAttemptAt && time - account.lastAttemptAt < INTERVAL) continue;
+          || queues.get(account.id)?.some(record => !waitingForQuota(record.job, time))
+          || account.lastAttemptAt && time - account.lastAttemptAt < INTERVAL) continue;
         if (planner.routineDue(account, time)) {
           started.push(request(account.id, '', { automatic: true }));
           continue;
@@ -378,7 +435,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
       const syncJobs = [];
       for (const row of store.db.prepare('SELECT account_id,account_version,data FROM sync_job_summaries ORDER BY updated_at DESC,rowid DESC').all()) {
         if (narrowed && !narrowed.has(row.account_id)) continue;
-        if (row.account_version !== store.account(row.account_id)?.credentialVersion) continue;
+        if (row.account_version !== collectionVersion(store.account(row.account_id))) continue;
         const job = JSON.parse(row.data);
         if (job.orderId ? !store.canRead(device, store.order(job.orderId)) : !device.accountIds.includes(job.accountId)) continue;
         syncJobs.push(job);
@@ -390,7 +447,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
       const record = records.get(id);
       const row = record ? { account_id: record.job.accountId, account_version: record.accountVersion, data: JSON.stringify(record.job) }
         : store.db.prepare("SELECT account_id,account_version,data FROM sync_job_summaries WHERE json_extract(data,'$.id')=?").get(id);
-      if (!row || row.account_version !== store.account(row.account_id)?.credentialVersion) fail(404, 'NOT_FOUND', '同步任务已过期，请重新刷新');
+      if (!row || row.account_version !== collectionVersion(store.account(row.account_id))) fail(404, 'NOT_FOUND', '同步任务已过期，请重新刷新');
       return JSON.parse(row.data);
     },
     async close() {

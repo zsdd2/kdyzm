@@ -22,6 +22,7 @@ import { clientSnapshot, shipmentDetails } from './client-snapshot.mjs';
 import { ShipmentDeltas } from './shipment-delta.mjs';
 import { DeviceChanges } from './device-changes.mjs';
 import { quietUntil } from './collection-schedule.mjs';
+import { createCollectionSpacing } from './collection-spacing.mjs';
 import { stationKey } from './station-text.mjs';
 import { PickupCompletionAi } from './pickup-completion-ai.mjs';
 import { serverVersion } from './version.mjs';
@@ -116,7 +117,8 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
   recognition.observe(store.snapshot(store.accounts().filter(account => account.enabled).map(account => account.id)));
   const rate = new RateLimiter(now);
   let changes;
-  jobs = createSyncJobs({ store, collector: collector || createCollector({ now, getLogisticsRules }), now,
+  const platformCollector = collector || createCollector({ now, getLogisticsRules, spacing: createCollectionSpacing({ now }) });
+  jobs = createSyncJobs({ store, collector: platformCollector, now,
     onImported: (accountId, shipmentIds, imported) => {
       try {
         changes?.notifyImported(imported?.changes);

@@ -209,12 +209,18 @@ test('family uploads reuse identity, confirmation digest, credential CAS, cooldo
   assert.equal((await s.write(group.token, account, COOKIES.taobao, preview.data.confirmationToken)).status, 200);
   s.service.store.updateAccount(account.id, { lastAttemptAt: TIME, nextSyncAt: TIME + 120000 });
   const first = await s.write(group.token, account, `${COOKIES.taobao}; changed=1`);
-  assert.equal(first.status, 200); assert.equal(first.data.job.state, 'queued'); assert.equal(first.data.job.retryAt, TIME + 5 * 60000);
+  assert.equal(first.status, 200);
+  assert.equal(first.data.job, undefined, 'a non-login change never requests an extra collection');
+  assert.equal(s.service.jobs.latest(account.id), null);
+  assert.equal(s.service.store.account(account.id).lastAttemptAt, TIME);
   assert.equal(s.service.store.account(account.id).nextSyncAt, TIME + 120000);
   assert.equal((await s.write(group.token, account, `${COOKIES.taobao}; stale=yes`, undefined, account.credentialVersion)).data.error.code, 'COOKIE_CREDENTIAL_CONFLICT');
   for (let n = 2; n <= 6; n++) assert.equal((await s.write(group.token, account, `${COOKIES.taobao}; changed=${n}`)).status, 200);
   assert.equal((await s.write(group.token, account, `${COOKIES.taobao}; blocked=yes`)).status, 429);
   assert.equal(s.service.store.cookie(account.id), `${COOKIES.taobao}; changed=6`);
+  const manual = s.service.jobs.request(account.id);
+  assert.equal(manual.job.state, 'queued');
+  assert.equal(manual.job.retryAt, TIME + 5 * 60000);
 });
 
 test('family identity recovery requires explicit whole-group reauthorization after a child loses its backend identity', async t => {
@@ -382,7 +388,15 @@ test('missing-platform previews store no cookies or accounts; explicit confirmat
     assert.ok(!s.service.store.db.prepare('SELECT credential FROM accounts WHERE id=?').get(saved.data.account.id).credential.includes('SYNTHETIC'));
     assert.equal((await newWrite(s, group.token, platform, previews[platform].confirmationToken)).data.error.code, 'COOKIE_PLATFORM_EXISTS');
   }
-  await Promise.all([...s.service.running.values()]); assert.equal(collected, 3);
+  await Promise.all(s.service.running.values());
+  assert.equal(collected, 1, 'simultaneous pairing must not start all three platform visits');
+  for (const expected of [2, 3]) {
+    s.advance(5 * 60000);
+    for (const account of s.service.store.accounts()) s.service.jobs.pump(account.id);
+    await Promise.all(s.service.running.values());
+    assert.equal(collected, expected);
+  }
+  assert.equal(new Set(s.service.store.accounts().map(account => account.lastAttemptAt)).size, 3);
   assert.equal(s.service.store.accounts().length, 3);
   assert.ok((await s.current(group.token)).data.accounts.every(item => item.connection.identityBound));
   assert.equal(s.service.store.db.prepare('SELECT count(*) AS n FROM cookie_sync_family_creation').get().n, 0);
