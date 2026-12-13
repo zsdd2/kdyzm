@@ -1,11 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runRecognitionAudit, safeInteraction } from '../scripts/recognition-audit.mjs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runRecognitionAudit, runSavedRecognitionAudit, safeInteraction } from '../scripts/recognition-audit.mjs';
 import { Store } from '../src/store.mjs';
 import { createDiagnosticApi } from '../src/diagnostic-api.mjs';
 import { NOW, ARRIVAL, STATION, WRAPPED, catalog, arrivalEvent } from './fixtures/recognition-reliability.mjs';
 
 const orderId = 'a'.repeat(32), shipmentId = 'b'.repeat(32);
+
+test('audit retains fixed learning and review blockers without copying private provider text', async () => {
+  const base = fixture();
+  const get = async path => {
+    const response = await base.get(path);
+    if (path.includes('/recognition-review?')) Object.assign(response, {
+      learning: { enabled: false, readinessReason: 'LOGISTICS_DISABLED', apiKey: 'private' },
+      aiReviews: [{ id: 'r', taskId: 't', target: 'station_match', status: 'review',
+        reasonCode: 'STATION_EVIDENCE_MISSING', aiInvoked: false, input: { candidates: [], evidence: ['private-sms'] } },
+      { id: 'other', reasonCode: 'PRIVATE_PROVIDER_TEXT' }]
+    });
+    return response;
+  };
+  const { report } = await runRecognitionAudit({ get, now: 1000 });
+  assert.equal(report.learning.readinessReason, 'LOGISTICS_DISABLED');
+  assert.equal(report.aiReviews[0].reasonCode, 'STATION_EVIDENCE_MISSING');
+  assert.equal(report.aiReviews[0].aiInvoked, false);
+  assert.equal(report.aiReviews[1].reasonCode, undefined);
+  assert.doesNotMatch(JSON.stringify(report), /private|PRIVATE_PROVIDER_TEXT/u);
+});
 function fixture({ evidenceKey = 'e1', status = 'review', version = '3.2.2', fail = '', reset = false } = {}) {
   const paths = [];
   const get = async path => {
@@ -19,7 +43,7 @@ function fixture({ evidenceKey = 'e1', status = 'review', version = '3.2.2', fai
     if (path.endsWith('/orders/' + orderId)) return { order: { id: orderId, platform: 'taobao', title: 'private title' }, shipments: [{ id: shipmentId, station: 'private station', pickupCode: 'private code', logisticsEvents: [{ time: 0, description: 'private body' }] }] };
     if (path.includes('/interactions?')) {
       const params = new URL(path, 'http://local').searchParams;
-      if (reset && params.has('windowId')) return { resetRequired: true };
+      if (reset && params.has('windowId') && params.get('windowId') !== 'new-window') return { resetRequired: true };
       const after = Number(params.get('after'));
       return { resetRequired: false, windowId: reset ? 'new-window' : 'window', nextCursor: null,
         window: { firstSeq: 1, lastSeq: 2, dropped: 0, retained: 2 },
@@ -46,7 +70,7 @@ test('incremental audit reuses unchanged details and interaction cursor; changed
 test('daily full audit reads silent recent orders again and keeps private arrival observations across runs', async () => {
   const recentId = 'd'.repeat(32), olderId = 'e'.repeat(32), archiveId = 'f'.repeat(32);
   const recentShipment = 'c'.repeat(32), cutoff = Date.parse('2026-11-04T00:00:00+08:00');
-  const run = async (now, previous, arrived = false, fail = false) => {
+  const run = async (now, previous, arrived = false, fail = false, checkpoint) => {
     const baseline = fixture();
     const calls = [];
     const get = async path => {
@@ -63,6 +87,7 @@ test('daily full audit reads silent recent orders again and keeps private arriva
         { id: archiveId, orderDate: cutoff - 1, archived: true },
       ] };
       if (path.endsWith('/orders/' + olderId)) return { order: { id: olderId, platform: 'pdd' }, shipments: [] };
+      if (path.endsWith('/orders/' + archiveId)) return { order: { id: archiveId, platform: 'pdd' }, shipments: [] };
       if (path.endsWith('/orders/' + recentId)) return {
         order: { id: recentId, platform: 'pdd', title: 'private-title' },
         shipments: [{ id: recentShipment, status: arrived ? 'arrived' : 'transit', carrier: '圆通速递', pickupCode: 'private-code',
@@ -77,7 +102,7 @@ test('daily full audit reads silent recent orders again and keeps private arriva
       if (fail && path.includes('/interactions')) throw Object.assign(new Error(), { code: 'HTTP_503' });
       return baseline.get(path);
     };
-    return { ...await runRecognitionAudit({ get, now, clock: () => now, previous, full: true }), calls };
+    return { ...await runRecognitionAudit({ get, now, clock: () => now, previous, checkpoint, full: true }), calls };
   };
   const first = await run(NOW);
   assert.equal(first.report.complete, true);
@@ -87,7 +112,9 @@ test('daily full audit reads silent recent orders again and keeps private arriva
   assert.deepEqual(first.report.stationFeedback.failureCounts, { UNSAFE_TEXT: 1 });
   assert.deepEqual(first.report.stationFeedback.failureFieldCounts, { alias: 1 });
   assert.doesNotMatch(JSON.stringify(first.report.stationFeedback), /private-(fragment|field)/);
-  assert.equal(first.calls.some(path => path.endsWith('/orders/' + archiveId)), false);
+  assert.equal(first.calls.some(path => path.endsWith('/orders/' + archiveId)), true);
+  assert.equal(first.report.orderScope.detailReads, 4);
+  assert.equal(first.report.orderScope.outsideWindowClosed, 1);
   assert.ok(first.report.eta);
   const saved = Object.values(first.cache.etaObservations).find(row => row.shippingObservedAt === NOW);
   assert.ok(saved);
@@ -95,11 +122,62 @@ test('daily full audit reads silent recent orders again and keeps private arriva
   const failed = await run(later, first.cache, true, true);
   assert.equal(failed.report.complete, false);
   assert.deepEqual(failed.cache, first.cache);
-  const second = await run(later, first.cache, true);
+  const second = await run(later + 1000, first.cache, true, false, failed.checkpoint);
   assert.equal(second.report.complete, true);
   assert.equal(second.report.reusedOrderDetails, 0);
   assert.ok(Object.values(second.cache.etaObservations).some(row => row.shippingObservedAt === NOW && row.arrivalObservedAt === later));
   assert.doesNotMatch(JSON.stringify(second.cache), /private-|private code|private body/);
+});
+
+test('full audit classifies every listed detail, includes unresolved archived and shared owners, and excludes closed history', async () => {
+  const base = fixture(), old = NOW - 30 * 86400000;
+  const ids = [...'123456789abcdef'].map(c => c.repeat(32));
+  const order = i => ({ id: ids[i], platform: 'taobao', orderDate: old, archived: true });
+  const parcel = { id: 's1', picked: true, waybillNo: 'private-waybill', platformView: { status: 'signed' } };
+  const details = ids.map((_, i) => ({ order: order(i), shipments: [], tasks: [] }));
+  details[0].shipments = [{ ...parcel, picked: false }];
+  details[1].tasks = [{ status: 'ignored' }];
+  details[2].tasks = [{ status: 'review' }];
+  details[3].shipments = [{ ...parcel, logisticsError: 'private-source' }];
+  details[4].shipments = [{ ...parcel, platformView: { quality: { station: { state: 'ambiguous' } } } }];
+  details[5].shipments = [{ ...parcel, waybillVerification: 'unverified' }];
+  details[6].shipments = [{ ...parcel, platformView: { status: 'arrived', deliveryMode: 'station' } }];
+  details[7].shipments = [{ ...parcel, platformView: { status: 'returned' } }];
+  details[8].order.sharedShipmentIds = ['shared'];
+  details[8].order.archived = false;
+  details[9].shipments = [{ ...parcel, id: 'shared' }];
+  details[10].tasks = [{ status: 'resolved' }];
+  details[11].shipments = [{ ...parcel, platformView: { status: 'arrived', deliveryMode: 'doorstep' } }];
+  const get = async path => {
+    if (path.includes('/station-feedback?')) return { items: [], nextCursor: null };
+    if (path.includes('/recognition-review?')) return { samples: [], rules: {}, nextCursor: null };
+    if (path.endsWith('/recognition-tasks')) return { tasks: [] };
+    if (path.includes('/orders?')) {
+      const more = path.endsWith('after=0');
+      return { orders: (more ? details.slice(0, 8) : details.slice(8)).map(d => d.order), nextCursor: more ? 8 : null };
+    }
+    if (path.includes('/orders/')) return details.find(d => path.endsWith(d.order.id));
+    return base.get(path);
+  };
+  const run = get => runRecognitionAudit({ get, now: NOW, full: true, clock: () => NOW });
+  const { report } = await run(get);
+  assert.equal(report.complete, true);
+  assert.equal(report.orderScope.detailReads, 15);
+  assert.equal(report.orderScope.expectedDetails, 10);
+  assert.equal(report.orderScope.outsideWindowClosed, 5);
+  assert.deepEqual(report.details.flatMap(d => d.scopeReasons).sort(), [
+    'shipment_uncollected', 'inactive_unresolved_task', 'open_task', 'logistics_evidence_gap', 'field_conflict',
+    'waybill_identity_gap', 'arrived_no_code', 'returned_or_returning', 'unarchived', 'shared_parcel_owner'
+  ].sort());
+  assert.doesNotMatch(JSON.stringify(report), /private-source|private-waybill/);
+  const failure = await run(path => {
+    if (path.endsWith('/orders/' + ids[12])) throw Object.assign(new Error(), { code: 'HTTP_503' });
+    return get(path);
+  });
+  assert.equal(failure.report.complete, false);
+  assert.equal(failure.report.orderScope.detailReads, 12);
+  assert.equal(failure.report.orderScope.outsideWindowClosed, undefined);
+  assert.deepEqual(failure.cache, {});
 });
 test('inactive issues remain unresolved and version changes recheck recently closed evidence', async () => {
   const first = await runRecognitionAudit({ get: fixture().get, now: 1000 });
@@ -142,10 +220,126 @@ test('partial audit never advances cache and window reset is explicitly incomple
   assert.equal(failed.report.complete, false); assert.equal(failed.report.failure, 'HTTP_401'); assert.deepEqual(failed.cache, first.cache);
   assert.equal(JSON.stringify(failed).includes('private'), false);
   const reset = await runRecognitionAudit({ get: fixture({ reset: true }).get, previous: first.cache, now: 3000 });
-  assert.equal(reset.report.complete, true); assert.equal(reset.report.interactions.coverageGap, true);
+  assert.equal(reset.report.complete, false); assert.equal(reset.report.interactions.coverageGap, true);
+  assert.deepEqual(reset.cache, first.cache);
+  assert.deepEqual(reset.checkpoint.interactions, { windowId: 'new-window', after: 2 });
+  const network = fixture({ reset: true });
+  const next = await runRecognitionAudit({ get: network.get, previous: reset.cache, checkpoint: reset.checkpoint, now: 4000 });
+  assert.equal(next.report.complete, true);
+  assert.equal(next.report.interactions.resumedAfterGap, true);
+  assert.deepEqual(network.paths.filter(path => path.includes('interactions?')), ['/v1/diagnostics/interactions?limit=100&after=2&windowId=new-window']);
+});
+
+test('retained gaps include first-time reads; malformed interaction pages cannot advance the recovery cursor', async () => {
+  const base = fixture();
+  const previous = { interactions: { windowId: 'window', after: 2 } };
+  const page = { windowId: 'window', resetRequired: false, window: { firstSeq: 5, lastSeq: 6 }, events: [{ seq: 5 }, { seq: 6 }], nextCursor: null };
+  const run = (response, cache) => runRecognitionAudit({
+    get: path => path.includes('/interactions?') ? response : base.get(path), previous: cache, now: NOW
+  });
+  for (const cache of [previous, {}]) {
+    const gap = await run(page, cache);
+    assert.equal(gap.report.complete, false);
+    assert.equal(gap.report.interactions.coverageGap, true);
+    assert.deepEqual(gap.cache, cache);
+    assert.deepEqual(gap.checkpoint.interactions, { windowId: 'window', after: 6 });
+  }
+  for (const invalid of [{ events: [{ seq: 5 }] }, { events: [{ seq: 6 }] }, { nextCursor: 99 }, { windowId: 'another' }]) {
+    const result = await run({ ...page, ...invalid }, previous);
+    assert.equal(result.report.complete, false);
+    assert.deepEqual(result.cache, previous);
+    assert.equal(result.checkpoint?.interactions, undefined);
+  }
 });
 test('diagnostic redaction only keeps fixed categories, hashes, booleans and numbers', () => {
   assert.deepEqual(safeInteraction({ source: 'device', stage: 'private-message', token: 'secret', operationId: 'customer-order', durationCapped: true }), { source: 'device', durationCapped: true });
+});
+
+test('a reset response retains its first batch; a receding last sequence cannot turn a later page into a complete read', async () => {
+  const base = fixture(), previous = { interactions: { windowId: 'old', after: 1 } };
+  const run = responses => runRecognitionAudit({ previous, now: NOW,
+    get: path => path.includes('/interactions?') ? responses.shift() : base.get(path) });
+  const page = { resetRequired: true, windowId: 'new', window: { firstSeq: 1, lastSeq: 4 }, nextCursor: 2, events: [{ seq: 1 }, { seq: 2 }] };
+  const end = { ...page, resetRequired: false, nextCursor: null, events: [{ seq: 3 }, { seq: 4 }] };
+  const completed = await run([page, end]);
+  assert.deepEqual(completed.report.interactions.events.map(event => event.seq), [1, 2, 3, 4]);
+  assert.deepEqual(completed.checkpoint.interactions, { windowId: 'new', after: 4 });
+  const partial = await run([page, { ...end, window: { firstSeq: 1, lastSeq: 3 }, events: [{ seq: 3 }] }]);
+  assert.deepEqual(partial.report.interactions.events.map(event => event.seq), [1, 2]);
+  assert.equal(partial.report.failure, 'AUDIT_INCOMPLETE');
+  assert.equal(partial.checkpoint.interactions, undefined);
+});
+
+test('a same-day recovery preserves the failed report and events on disk, then retires the checkpoint', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'recognition-audit-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const day = '2026-12-10';
+  const run = (now, reset) => runSavedRecognitionAudit({ directory, day, now, get: fixture({ reset }).get });
+  const cacheFile = join(directory, 'recognition-audit-cache.json');
+  const checkpointFile = join(directory, 'recognition-audit-checkpoint.json');
+  await run(NOW);
+  const initial = readFileSync(cacheFile, 'utf8');
+  const failed = await run(NOW + 1, true);
+  assert.equal(failed.report.complete, false);
+  assert.equal(initial, readFileSync(cacheFile, 'utf8'));
+  assert.doesNotMatch(readFileSync(checkpointFile, 'utf8'), /private|events|issues|orders/);
+  const next = await run(NOW + 2, true);
+  assert.equal(next.report.complete, true);
+  assert.equal(next.report.interactions.events.length, 0);
+  const archived = JSON.parse(readFileSync(join(directory, next.report.priorIncompleteReports[0]), 'utf8'));
+  assert.equal(archived.interactions.events.length, 2);
+  assert.equal(archived.interactions.coverageGap, true);
+  assert.equal(existsSync(checkpointFile), false);
+  const again = await run(NOW + 3, true);
+  assert.deepEqual(again.report.priorIncompleteReports, next.report.priorIncompleteReports);
+});
+
+test('a process exiting with the write reservation releases it; concurrent stale runs cannot replace the result', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'recognition-audit-lock-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', [
+    "import { DatabaseSync } from 'node:sqlite'",
+    'const db = new DatabaseSync(process.argv[1])',
+    "db.exec('BEGIN IMMEDIATE')",
+    'process.exit(23)'
+  ].join(';'), join(directory, 'recognition-audit-lock.sqlite')]);
+  assert.equal(child.status, 23);
+  const run = now => runSavedRecognitionAudit({ get: fixture().get, directory, day: '2026-12-10', now });
+  const [a, b] = await Promise.allSettled([run(NOW), run(NOW + 1)]);
+  assert.equal(a.value.report.complete, true);
+  assert.match(b.reason.message, /Concurrent audit/);
+  assert.equal((await run(NOW + 2)).report.complete, true);
+});
+
+test('filtered diagnostic lists may have empty pages; backward cursors and a broken feedback continuation fail the audit', async () => {
+  const base = fixture();
+  const run = (endpoint, response) => runRecognitionAudit({ previous: {}, now: NOW, full: true, get: path => {
+    const url = new URL(path, 'http://local');
+    if (url.pathname.endsWith('/' + endpoint)) return response(url.searchParams);
+    if (url.pathname.endsWith('/station-feedback')) return { items: [], nextCursor: null };
+    return base.get(path);
+  } });
+  for (const [endpoint, key] of [['orders', 'orders'], ['recognition-review', 'samples']]) {
+    const next = { 0: 4, 4: 3, 3: null };
+    const partial = await run(endpoint, params => ({ [key]: [], nextCursor: next[params.get('after')] }));
+    assert.equal(partial.report.complete, false);
+    assert.deepEqual(partial.cache, {});
+    const item = key === 'orders' ? { id: orderId } : { orderId, shipmentId };
+    const duplicate = await run(endpoint, params => ({ [key]: [item], nextCursor: params.get('after') === '0' ? 1 : null }));
+    assert.equal(duplicate.report.complete, false);
+    assert.deepEqual(duplicate.cache, {});
+  }
+  const feedback = (first, second) => run('station-feedback', params => {
+    const before = params.get('before');
+    if (before === '0') return { items: [], nextCursor: first };
+    if (before === first) return second();
+    return { items: [], nextCursor: null };
+  });
+  assert.equal((await feedback('4', () => ({ items: [], nextCursor: '3' }))).report.complete, true);
+  assert.equal((await feedback('4', () => ({ items: [], nextCursor: '5' }))).report.complete, false);
+  const unavailable = () => { throw Object.assign(new Error('unavailable'), { code: 'HTTP_404' }); };
+  assert.equal((await feedback('4', unavailable)).report.failure, 'HTTP_404');
+  assert.equal((await run('station-feedback', unavailable)).report.stationFeedback.available, false);
 });
 
 test('task aggregate counts remain full while detail coverage explicitly reports the retained limit', async () => {

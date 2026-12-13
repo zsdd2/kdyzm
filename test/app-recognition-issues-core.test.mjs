@@ -30,7 +30,10 @@ const source = value => value.codes.find(code => code.sources.length).sources[0]
 const ack = (items, status = 'pending', retryCount = 0) => ({ accepted: items.map(({ id, revision }) => ({ id, revision })),
   issues: items.map(({ id, revision }) => ({ id, revision, status, retryCount, reasonCode: 'MISSING_ARRIVAL', nextRetryAt: 0 })) });
 
-test('能力默认启动单候选失败追踪，站点学习关闭不上传片段或短信正文', () => {
+test('能力默认启动单候选失败追踪，站点学习关闭不上传片段或短信正文', t => {
+  // The event timestamp can legitimately contain the same four digits as the fixture code.
+  const testNow = Math.floor((at + 3600000) / 10000) * 10000 + 7042;
+  t.mock.method(Date, 'now', () => testNow);
   const c = fixture(), items = batch(c);
   assert.equal(items.length, 1);
   assert.deepEqual(items[0].candidateShipmentIds, ['remote-s']);
@@ -43,7 +46,8 @@ test('能力默认启动单候选失败追踪，站点学习关闭不上传片�
   assert.equal(source(c()).linkedShipmentIds.length, 0);
   assert.ok(!JSON.stringify(items).includes('13800138000'));
   assert.ok(!JSON.stringify(items).includes('张先生'));
-  assert.ok(!JSON.stringify(items).includes('7042'));
+  assert.equal(items[0].observedAt, testNow);
+  assert.doesNotMatch(JSON.stringify(items), /7-6-7042|\b7042\b/);
   assert.notEqual(items[0].sourceId, source(c()).sourceId);
 });
 

@@ -50,7 +50,7 @@ test('能力默认启用异步报告，字段白名单和同版本上传回执�
     assert.ok(!call.options.body.includes('13800138000')); assert.ok(!call.options.body.includes('张先生'));
     assert.equal(sent.items[0].source.pickupCode, '');
     assert.equal(sent.items[0].source.waybillNo, '');
-    assert.ok(!call.options.body.includes('7042'));
+    assert.doesNotMatch(call.options.body, /7-6-7042|\b7042\b/);
     finish(); await flush();
     assert.equal((await api.getSnapshot()).online.recognitionIssues[0].status, 'pending');
     await api.syncOnline(); await flush();
@@ -76,7 +76,7 @@ test('H5实际发送边界清空旧队列中的取件码运单号，并继续拒
       await ingest(api); await flush();
       const sent = JSON.parse(uploads(calls)[0].options.body).items[0];
       assert.equal(sent.source.pickupCode, ''); assert.equal(sent.source.waybillNo, '');
-      assert.doesNotMatch(uploads(calls)[0].options.body, /7042|JD99999999999/);
+      assert.doesNotMatch(uploads(calls)[0].options.body, /7-6-7042|\b7042\b|JD99999999999/);
       invalid = true; await api.syncOnline(); await flush();
       assert.equal(uploads(calls).length, 1, 'malformed legacy values still fail validation before normalization');
     } finally { globalThis.PickCodeCore.dispatch = dispatch; }
