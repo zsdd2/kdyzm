@@ -29,7 +29,7 @@ import { serverVersion } from './version.mjs';
 import { orderRetention } from './order-retention.mjs';
 import { createAppUpdateHandler } from './app-updates.mjs';
 import { createCookieSyncHandler } from './cookie-sync.mjs';
-import { createInteractionDiagnostics } from './interaction-diagnostics.mjs';
+import { createInteractionDiagnostics, recordRequestOutcome } from './interaction-diagnostics.mjs';
 import { fail, hash, HttpError, onlyKeys, publicUrl, RateLimiter } from './security.mjs';
 
 const PUBLIC = new URL('../public/', import.meta.url);
@@ -195,24 +195,7 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
   const server = createServer(async (req, res) => {
     const context = { startedAt: now(), category: null, deviceId: null, mode: undefined, metadataOnly: undefined, operationAckCount: undefined, operationResult: undefined };
     requestInfo.set(req, context);
-    res.once('finish', () => {
-      if (!context.category) return;
-      const status = res.statusCode;
-      const result = status === 304 ? 'not_modified' : status >= 400 ? 'error'
-        : (context.operationResult || (context.category === 'snapshot' && context.metadataOnly ? 'metadata_only' : 'success'));
-      try {
-        interactionDiagnostics.recordServer({
-          kind: context.category,
-          phase: 'request',
-          result,
-          status,
-          durationMs: Math.max(0, now() - context.startedAt),
-          ...(context.mode ? { mode: context.mode } : {}),
-          ...(context.category === 'snapshot' && context.metadataOnly !== undefined ? { metadataOnly: context.metadataOnly } : {}),
-          ...(context.operationAckCount === undefined ? {} : { count: context.operationAckCount, ackCount: context.operationAckCount })
-        }, context.deviceId);
-      } catch { /* Diagnostics must never affect the primary request. */ }
-    });
+    res.once('finish', () => recordRequestOutcome(interactionDiagnostics, context, res.statusCode, now));
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -554,6 +537,7 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
       if (path === '/v1/recognition-issues' && req.method === 'POST') {
         const body = await bodyOf(req), authorized = device(req);
         rate.check(`recognition-issues:${authorized.id}`, 60, 3600000);
+        if (Array.isArray(body?.items) && body.items.length >= 1 && body.items.length <= 20) context.reportCount = body.items.length;
         send(res, 200, recognitionApi.submit(authorized, body)); return;
       }
       if (path === '/v1/matching-feedback' && req.method === 'POST') {
@@ -629,6 +613,7 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
       if (operationPath && req.method === 'GET') { send(res, 200, store.operation(current, decodeURIComponent(operationPath[1]))); return; }
       fail(404, 'NOT_FOUND', '接口不存在');
     } catch (error) {
+      if (context.category === 'recognition' && error instanceof HttpError && error.status === 409) context.recognitionConflict = error.code;
       if (!res.headersSent) send(res, error instanceof HttpError ? error.status : 500, { error: { code: error instanceof HttpError ? error.code : 'INTERNAL_ERROR', message: error instanceof HttpError ? error.message : '服务暂不可用' } });
       else res.end();
     }

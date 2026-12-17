@@ -33,9 +33,9 @@ async function fixture(t, collector, directory) {
   store.importResult(account.id, initial);
   const device = store.redeem(store.createPairing({ accountIds: [account.id] }).code, 'device-a');
   const origin = `http://127.0.0.1:${service.server.address().port}`;
-  const get = (path, headers) => fetch(origin + path, { headers: { Authorization: `Bearer ${device.token}`, ...headers } });
-  const read = async (version = '', delta = true) => {
-    const response = await get(`/v1/snapshot?view=compact&dataVersion=${version}`, delta ? { 'X-PickCode-Delta': '1' } : {});
+  const get = (path, headers, phone = device) => fetch(origin + path, { headers: { Authorization: `Bearer ${phone.token}`, ...headers } });
+  const read = async (version = '', delta = true, phone) => {
+    const response = await get(`/v1/snapshot?view=compact&dataVersion=${version}`, delta ? { 'X-PickCode-Delta': '1' } : {}, phone);
     assert.equal(response.status, 200);
     return response.json();
   };
@@ -65,6 +65,23 @@ test('an unchanged phone bypasses projection but still checks scope, filtering, 
   assert.deepEqual(revokedScope.accounts, []);
   store.revoke(f.device.deviceId);
   assert.equal((await f.get(path)).status, 401);
+});
+
+test('alternating phones reuse their own metadata until a device changes scope', async t => {
+  const f = await fixture(t), { store } = f.service;
+  const other = store.saveAccount({ platform: 'jd', label: 'other', cookie: 'SYNTHETIC' }, undefined, true);
+  const phone = store.redeem(store.createPairing([other.id]).code, 'device-b');
+  const projects = t.mock.method(store, 'projectRows');
+  const first = await f.read(), second = await f.read('', false, phone);
+  for (let i = 0; i < 5; i++) {
+    const a = await f.read(first.dataVersion), b = await f.read(second.dataVersion, false, phone);
+    assert.deepEqual([a.metadataOnly, b.metadataOnly, a.accounts, b.accounts], [true, true, first.accounts, second.accounts]);
+  }
+  assert.equal(projects.mock.callCount(), 2);
+  store.updateDevice(phone.deviceId, { accountIds: [f.account.id] });
+  const switched = await f.read(second.dataVersion, false, phone);
+  assert.deepEqual(switched.accounts, first.accounts);
+  assert.deepEqual(switched.shipments, first.shipments);
 });
 
 test('one changed waybill reuses stable projections but order evidence and station rules invalidate them', async t => {

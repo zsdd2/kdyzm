@@ -236,7 +236,12 @@ public final class MainActivity extends Activity {
                 }
                 if (("snapshot".equals(action) || "overview".equals(action) || "onlineStatus".equals(action))
                         && AssistantStore.get(MainActivity.this).hasDisplaySnapshot()) {
-                    try { reply(requestId, execute(action, data), null); }
+                    try {
+                        if ("snapshot".equals(action)) {
+                            sendScript(AssistantStore.get(MainActivity.this).displayScript(requestId, data.optLong("knownRevision", -1)));
+                        }
+                        else reply(requestId, execute(action, data), null);
+                    }
                     catch (Exception failure) { reply(requestId, null, safeError(action, failure)); }
                     if (data.optBoolean("refresh", true)) runOnUiThread(MainActivity.this::refreshDisplayedData);
                     return;
@@ -254,7 +259,11 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 ("shipmentDetails".equals(action) || "generateTemplate".equals(action) || "aiChannels".equals(action) || "configureAiOptimization".equals(action) || "approveAiProposal".equals(action) ? network : PickCodeApplication.IO).execute(() -> {
-                    try { reply(requestId, execute(action, data), null); }
+                    try {
+                        JSONObject result = execute(action, data);
+                        if (CORE_ACTIONS.contains(action)) sendScript(AssistantStore.get(MainActivity.this).commandScript(requestId, result));
+                        else reply(requestId, result, null);
+                    }
                     catch (Exception failure) { reply(requestId, null, safeError(action, failure)); }
                 });
             } catch (Exception malformed) { reply(requestId, null, "请求格式不正确"); }
@@ -561,16 +570,14 @@ public final class MainActivity extends Activity {
     }
 
     private void reply(String id, JSONObject value, String error) {
-        try {
-            JSONObject detail = new JSONObject().put("id", id).put("ok", error == null);
-            if (error == null) detail.put("data", value); else detail.put("error", error);
-            // JSON is serialized as a quoted string and parsed, avoiding executable callback interpolation.
-            String encoded = JSONObject.quote(detail.toString()).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
-            runOnUiThread(() -> {
-                if (!isDestroyed() && trustedPage) webView.evaluateJavascript(
-                        "window.dispatchEvent(new CustomEvent('pickcode-native',{detail:JSON.parse(" + encoded + ")}));", null);
-            });
-        } catch (Exception ignored) { /* No secrets or SMS content in logs. */ }
+        try { sendScript(BridgeReply.script(id, value, error)); }
+        catch (Exception ignored) { /* No secrets or SMS content in logs. */ }
+    }
+
+    private void sendScript(String script) {
+        runOnUiThread(() -> {
+            if (!isDestroyed() && trustedPage) webView.evaluateJavascript(script, null);
+        });
     }
     private static String safeError(String action, Exception failure) {
         if ("aiChannels".equals(action) || action.contains("AiProposal") || action.contains("AiOptimization") || "aiOptimizationStatus".equals(action) || "generateTemplate".equals(action)) {

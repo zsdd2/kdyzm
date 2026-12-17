@@ -336,3 +336,92 @@ test('Taobao same-fact doing-to-done refresh keeps saved completion and the manu
   assert.equal(overridden.picked, false);
   assert.equal(overridden.pickupCompletion.manualOverride, 'pending');
 });
+
+// PDD-SHOP-ENTRY-EXIT-01. Keep the action, shop boundary and provider states, with synthetic contacts only.
+const shop = '中园合成3店';
+const label = `【${shop}(电话：00000000000)】`;
+const contact = '，如有疑问请联系快递员【合成电话:00000000000】';
+const shopAt = collectedAt - 27 * 3600000;
+const shopEntry = { ...enterCabinet, timestamp: shopAt / 1000,
+  info: `您的快件已派送至${label}，自提点电话:00000000000，请您凭取件码领取快件${contact}` };
+const shopExit = { ...exitCabinet, info: `您的快件已取走${label}${contact}` };
+const noArrival = { arrivalAt: 0, arrivalAtSource: 'unknown', arrivalAtPrecision: 'unknown', pickupCode: '7号柜123456' };
+const shopFixture = t => fixture(t, 'pdd', { getLogisticsRules: () => globalThis.PickCodeLogistics.defaults() });
+
+test('PDD verified shop entry separates the phone, arrival and later pickup, retaining only a historical code', t => {
+  const f = shopFixture(t);
+  f.sync(eventsOf([shopEntry]), noArrival);
+  const pending = f.snapshot().shipments[0];
+  assert.equal(pending.picked, false);
+  assert.equal(f.store.shipment(pending.id).station, shop);
+  assert.equal(pending.arrivalAt, shopAt);
+  assert.equal(pending.platformView.station.rawName, `${shop} 7号柜`);
+  assert.equal(pending.platformView.station.subLocation, '7号柜');
+  assert.equal(pending.pickupCode, '123456');
+  f.sync(eventsOf([shopExit, shopEntry]), noArrival);
+  const parcel = f.snapshot().shipments[0];
+  assert.equal(parcel.pickupCompletion.completedAt, collectedAt);
+  assert.equal(parcel.picked, true);
+  assert.equal(parcel.arrivalAt, shopAt);
+  assert.equal(parcel.pickupCode, '123456');
+  assert.equal(parcel.platformView.station.subLocation, '');
+});
+
+test('PDD legacy shop order projects the entry from its own cycle and respects manual pending', t => {
+  const f = shopFixture(t);
+  f.sync(eventsOf([shopExit, shopEntry]), noArrival);
+  const id = f.snapshot().shipments[0].id;
+  const old = { ...f.store.shipment(id), ...noArrival, station: '', stationSource: 'unknown', picked: false,
+    pickupCompletion: { version: 1, autoPicked: false, manualOverride: '', completedAt: 0, evidence: null } };
+  const save = fields => {
+    f.store.db.prepare('UPDATE shipments SET data=? WHERE id=?').run(JSON.stringify({ ...old, ...fields }), id);
+    f.store.pickupCompletion.recalculate({ startup: true });
+    return f.store.snapshot(['pdd-accuracy'], undefined, 0, false).shipments[0];
+  };
+  const parcel = save({});
+  assert.equal(parcel.picked, true);
+  assert.equal(parcel.pickupCompletion.completedAt, collectedAt);
+  assert.equal(parcel.arrivalAt, shopAt);
+  assert.equal(parcel.station, shop);
+  assert.equal(parcel.platformView.arrivalAtPrecision, 'second');
+  assert.equal(parcel.pickupCode, '123456');
+  assert.equal(save({ pickupCompletion: { ...old.pickupCompletion, manualOverride: 'pending' } }).picked, false);
+  assert.equal(save({ pickupCycle: { evidenceKey: 'redelivered', startedAt: shopAt + 1 } }).arrivalAt, 0);
+  for (const startedAt of [collectedAt, collectedAt + 1]) {
+    const current = save({ pickupCycle: { evidenceKey: 'redelivered', startedAt } });
+    assert.equal(current.picked, false);
+    assert.equal(current.station, '');
+    assert.equal(current.arrivalAt, 0);
+  }
+  assert.equal(save({ station: '其他合成门店', stationSource: 'locker' }).arrivalAt, 0);
+});
+
+test('PDD shop boundary preserves explicit counterevidence, pending and contradictory times', () => {
+  const [exit, entry] = eventsOf([shopExit, shopEntry]);
+  const detect = (...logisticsEvents) => detectPickupCompletion({ logisticsEvents }, { now: NOW });
+  assert.equal(detect(exit, entry)?.eventTime, collectedAt);
+  for (const description of [shopExit.info.replace('取走', '取走中'), `您的快件已取走${label}失败`,
+    `${shopExit.info}，本人未收到快件`, `${shopExit.info}，已改投`, `您的快件已取走【中】失败`]) {
+    assert.equal(detect({ ...exit, description }, entry), null, description);
+  }
+  for (const description of ['本人没取走', '实际未取', '本人未取，请查明', '已误投', '已改投', '已转投']) {
+    assert.equal(detect({ ...exit, description: `${exit.description}，${description}` }, entry), null);
+    assert.equal(detect(exit, entry, { time: NOW, description }), null);
+    assert.equal(detect(exit, entry, { ...exit, time: NOW, timeText: String(NOW), description }), null);
+  }
+  assert.equal(detect(exit, { ...entry, timeText: String(NOW) }), null);
+  const otherShop = { ...entry, description: entry.description.replace(shop, '其他合成3店') };
+  assert.equal(detect(exit, otherShop), null);
+  assert.equal(detect(exit, entry, otherShop), null);
+  assert.equal(detect(exit, otherShop, entry), null);
+  assert.equal(detect(exit, entry, { time: shopAt + 1, description: '已改投' }), null);
+  assert.equal(detect({ ...exit, providerStatusTag: '待取件' }, entry), null);
+  assert.equal(detect({ ...exit, time: NOW + 1 }, entry), null);
+  assert.equal(detect(exit, { ...entry, time: collectedAt }), null);
+  assert.equal(detect(exit, { time: NOW, description: '已重新派送' }), null);
+  const evidence = event => globalThis.PickCodeLogistics.pickupEvidence([event]).arrivalAt;
+  assert.equal(evidence({ ...entry, provider: 'jd' }), 0);
+  assert.equal(evidence({ ...entry, providerStatusTag: '已取件' }), 0);
+  assert.equal(evidence({ ...entry, description: entry.description + '，已改投' }), 0);
+  assert.equal(evidence({ ...entry, description: entry.description + '，投递失败' }), 0);
+});

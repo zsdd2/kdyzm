@@ -160,6 +160,50 @@ function detailFixture(t, events, platform = 'pdd') {
   return { store, account, device, shipment };
 }
 
+test('metadata reuse drops the least recently read phone and always refreshes transient fields', t => {
+  const { store, device } = detailFixture(t, []);
+  const phones = Array.from({ length: 17 }, (_, i) => ({ ...device, id: `phone-${i}` }));
+  let state = 'pending';
+  const read = createSnapshotReader(store, current => ({ syncJobs: [{ deviceId: current.id, state }] }));
+  const projects = t.mock.method(store, 'projectRows');
+  const first = read(phones[0], [], true);
+  const version = first.dataVersion;
+  first.accounts[0].label = 'changed by caller';
+  for (const phone of phones.slice(1, 16)) read(phone, [], true);
+  state = 'running';
+  const fresh = read(phones[0], [], true, version);
+  assert.equal(fresh.accounts[0].label, 'fixture');
+  assert.deepEqual(fresh.syncJobs, [{ deviceId: phones[0].id, state }]);
+  assert.equal(projects.mock.callCount(), 16);
+  read(phones[16], [], true);
+  assert.equal(read(phones[0], [], true, version).metadataOnly, true);
+  assert.equal(projects.mock.callCount(), 17);
+  assert.equal(read(phones[1], [], true, version).metadataOnly, true);
+  assert.equal(projects.mock.callCount(), 18);
+  const narrowed = read({ ...phones[0], accountIds: [], legacyAccountIds: [] }, [], true, version);
+  assert.equal(narrowed.metadataOnly, false);
+  assert.deepEqual(narrowed.accounts, []);
+  assert.deepEqual(narrowed.shipments, []);
+});
+
+test('large orders stay outside the metadata budget and oversized metadata falls back to a fresh read', t => {
+  const { store, device } = detailFixture(t, []);
+  const large = '大'.repeat(45000);
+  store.db.prepare("UPDATE orders SET data=json_set(data,'$.title',?)").run(large);
+  const read = createSnapshotReader(store, () => ({}));
+  const projects = t.mock.method(store, 'projectRows');
+  const first = read(device, [], true);
+  assert.ok(Buffer.byteLength(JSON.stringify(first)) > 128 * 1024);
+  const metadata = read(device, [], true, first.dataVersion);
+  assert.equal(metadata.orders, undefined);
+  assert.equal(projects.mock.callCount(), 1);
+  const snapshot = store.snapshot.bind(store);
+  store.snapshot = (...args) => ({ ...snapshot(...args), syncWarnings: [{ message: large }] });
+  const big = read(device, [], true);
+  assert.deepEqual(read(device, [], true, big.dataVersion).syncWarnings, big.syncWarnings);
+  assert.equal(projects.mock.callCount(), 3);
+});
+
 function pddCabinetSnapshot(t, { legacy = false, station = '合成驿站', history = {}, siblings = [] } = {}) {
   const { store, account, shipment } = detailFixture(t, [event(NOW - 1000, '待取件')]);
   const cabinet = { pickupCode: '3号柜246810', status: 'arrived', station, stationSource: 'locker',

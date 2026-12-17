@@ -54,6 +54,25 @@ function metrics(predictions, method) {
   };
 }
 
+// One delivery can be saved under multiple orders. Keep the first visible outcome for both scoring and history.
+function independentDeliveries(rows, excluded) {
+  const seen = new Map();
+  const visibleAt = row => Math.max(row.arrivalObservedAt, row.shippingObservedAt);
+  return rows.sort((a, b) => visibleAt(a) - visibleAt(b) || a.shippingObservedAt - b.shippingObservedAt || a.id.localeCompare(b.id))
+    .filter(row => {
+      if (!row.waybillRef || !row.carrier || !row.orderRef) return true;
+      const key = JSON.stringify([row.platform, row.carrier, row.waybillRef, row.arrivalAt]);
+      const group = seen.get(key) || [];
+      if (group.some(first => first.orderRef !== row.orderRef && Math.abs(first.shippedAt - row.shippedAt) <= 1000)) {
+        excluded.shared_delivery = (excluded.shared_delivery || 0) + 1;
+        return false;
+      }
+      group.push(row);
+      seen.set(key, group);
+      return true;
+    });
+}
+
 // One row per shipment-cycle. Timestamps are epoch milliseconds with first visibility for each fact.
 // Platform and carrier are the labels available at shippingObservedAt.
 export function backtestParcelEta(rows, { minHistory = 5, minGroupHistory = 5 } = {}) {
@@ -65,11 +84,12 @@ export function backtestParcelEta(rows, { minHistory = 5, minGroupHistory = 5 } 
     if (knownLabel(row?.id)) idCounts.set(row.id, (idCounts.get(row.id) || 0) + 1);
   }
   const excluded = {};
-  const historyRows = rows.filter(row => {
+  const valid = rows.filter(row => {
     const reason = exclusionReason(row, idCounts);
     if (reason) excluded[reason] = (excluded[reason] || 0) + 1;
     return !reason;
   });
+  const historyRows = independentDeliveries(valid, excluded);
   const eligible = historyRows.filter(row => {
     if (row.arrivalAt > row.shippingObservedAt) return true;
     excluded.arrival_before_prediction = (excluded.arrival_before_prediction || 0) + 1;

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { fail, hash, onlyKeys } from './security.mjs';
 
-const DEFAULT_CAPACITY = 500;
+const DEFAULT_CAPACITY = 2048;
 const MAX_BATCH = 50;
 const MAX_LIMIT = 100;
 const MAX_STATUS = 599;
@@ -24,12 +24,39 @@ const ackResults = new Set(['applied', 'already_applied', 'rejected', 'conflict'
 const phases = new Set(['request', 'import', 'sync', 'session']);
 const triggers = new Set(['manual', 'passive', 'order', 'enhancement']);
 const stages = new Set(['sync', 'request', 'validation', 'import', 'store_lock', 'database_read', 'upgrade_backup', 'core_init', 'core_execute', 'json', 'projection', 'persistence', 'cursor_commit', 'ack']);
-const errorCodes = new Set(['none', 'network', 'unauthorized', 'invalid_response', 'stale_snapshot', 'stage_failed', 'cursor_failed', 'ack_rejected', 'collection_failed', 'credentials_unavailable', 'unavailable']);
+const errorCodes = new Set([
+  'none', 'network', 'unauthorized', 'invalid_response', 'stale_snapshot', 'stage_failed', 'core_timeout', 'core_interrupted',
+  'cursor_failed', 'ack_rejected', 'collection_failed', 'credentials_unavailable', 'unavailable'
+]);
 const eventFields = [
   'kind', 'result', 'status', 'durationMs', 'count', 'mode', 'metadataOnly', 'ackCount', 'phase', 'trigger', 'ageMs', 'ackResult',
   'operationId', 'appBuild', 'dataVersion', 'stage', 'errorCode', 'durationCapped', 'failureSummary', 'failureCapacity', 'failureRetained', 'failureDropped'
 ];
 const operationKey = event => `${event.deviceKey}:${event.operationId}`;
+const recognitionConflicts = new Set(['RECOGNITION_REPORT_CONFLICT', 'RECOGNITION_REPORT_UNKNOWN', 'RECOGNITION_SOURCE_INACTIVE']);
+
+export function safeRecognitionConflict(event) {
+  if (event.source === 'server' && event.kind === 'recognition' && event.phase === 'request'
+    && event.result === 'error' && event.status === 409 && recognitionConflicts.has(event.recognitionConflict)) {
+    return event.recognitionConflict;
+  }
+}
+
+export function recordRequestOutcome(diagnostics, context, status, now) {
+  if (!context.category) return;
+  try {
+    const result = status === 304 ? 'not_modified' : status >= 400 ? 'error'
+      : (context.operationResult || (context.category === 'snapshot' && context.metadataOnly ? 'metadata_only' : 'success'));
+    diagnostics.recordServer({
+      kind: context.category, phase: 'request', result, status, durationMs: Math.max(0, now() - context.startedAt),
+      mode: context.mode,
+      metadataOnly: context.category === 'snapshot' ? context.metadataOnly : undefined,
+      count: context.operationAckCount ?? context.reportCount,
+      ackCount: context.operationAckCount,
+      recognitionConflict: context.recognitionConflict
+    }, context.deviceId);
+  } catch { /* Diagnostics must never affect the primary request. */ }
+}
 
 const integer = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const optionalInteger = (value, min, max) => value === undefined || integer(value, min, max);
@@ -113,6 +140,8 @@ export function createInteractionDiagnostics({ now = Date.now, capacity = DEFAUL
     recordServer(event, deviceId) {
       try {
         const normalized = validateEvent(event);
+        const conflict = safeRecognitionConflict({ ...normalized, source: 'server', recognitionConflict: event.recognitionConflict });
+        if (conflict) normalized.recognitionConflict = conflict;
         return append(normalized, 'server', deviceId);
       } catch {
         return null;

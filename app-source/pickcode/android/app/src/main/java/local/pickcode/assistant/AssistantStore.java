@@ -34,8 +34,18 @@ public final class AssistantStore extends SQLiteOpenHelper {
     private ShipmentRows stateRows, displayRows;
 
     private static final class DisplayCache {
-        final String snapshot, overview;
-        DisplayCache(String snapshot, String overview) { this.snapshot = snapshot; this.overview = overview; }
+        final String snapshot, overview, operations, upload;
+        final BridgeReply reply;
+        final long revision;
+        DisplayCache(String snapshot, String overview, JSONObject result) throws org.json.JSONException {
+            this.snapshot = snapshot;
+            this.overview = overview;
+            // Only in-process commits are known to contain canonical JSON. Validate disk reads as before.
+            reply = result == null ? null : new BridgeReply(snapshot);
+            revision = result == null ? -1 : result.getLong("localRevision");
+            operations = result != null && result.optJSONArray("operations") != null ? result.getJSONArray("operations").toString() : null;
+            upload = result == null || result.optJSONObject("settings") == null ? null : uploadState(result).toString();
+        }
     }
 
     public static synchronized AssistantStore get(Context context) {
@@ -77,13 +87,46 @@ public final class AssistantStore extends SQLiteOpenHelper {
         try { return new JSONObject(display(true).snapshot); }
         catch (org.json.JSONException invalid) { return refreshSnapshot(); }
     }
+    String displayScript(String id, long knownRevision) throws Exception {
+        DisplayCache saved = display(true);
+        if (knownRevision > 0 && saved.revision == knownRevision) {
+            return BridgeReply.script(id, new JSONObject().put("unchangedRevision", knownRevision), null);
+        }
+        if (saved.reply != null) return saved.reply.success(id);
+        return BridgeReply.script(id, displaySnapshot(), null);
+    }
+    String commandScript(String id, JSONObject result) throws org.json.JSONException {
+        DisplayCache saved = displayCache;
+        // The current display can advance between a successful local write and its reply.
+        if (saved != null && saved.reply != null && saved.revision == result.optLong("localRevision", -1)) {
+            return saved.reply.success(id);
+        }
+        return BridgeReply.script(id, result, null);
+    }
     public JSONObject overview() throws Exception { return new JSONObject(display(false).overview); }
     // Unlike UI reads, a sync must wait for any current binding, authorization or operation commit.
     synchronized JSONObject committedOnline() throws Exception {
         return overview().getJSONObject("online");
     }
+    private static JSONObject uploadState(JSONObject result) throws org.json.JSONException {
+        JSONObject settings = result.getJSONObject("settings");
+        JSONObject feedback = result.optJSONObject("matchingFeedback");
+        return new JSONObject().put("online", result.getJSONObject("online"))
+                .put("settings", new JSONObject().put("stationEnhancement", settings.opt("stationEnhancement"))
+                        .put("manualLearning", settings.opt("manualLearning")))
+                .put("matchingFeedback", new JSONObject().put("pendingWithdrawalCount", feedback == null ? 0 : feedback.optInt("pendingWithdrawalCount")));
+    }
+    synchronized JSONObject committedUploadState() throws Exception {
+        DisplayCache saved = displayCache;
+        // Batch reads invalidate the short-lived projection, but never change the consent or binding.
+        // Every settings, binding or feedback mutation publishes a new display under this same lock.
+        if (saved == null || saved.upload == null) return uploadState(snapshot());
+        return new JSONObject(saved.upload);
+    }
     synchronized JSONArray queuedOperations() throws Exception {
         if (committedOnline().optInt("pendingCount", -1) == 0) return new JSONArray();
+        DisplayCache saved = displayCache;
+        if (saved != null && saved.operations != null) return new JSONArray(saved.operations);
         return displaySnapshot().getJSONArray("operations");
     }
     boolean hasDisplaySnapshot() {
@@ -104,11 +147,12 @@ public final class AssistantStore extends SQLiteOpenHelper {
                 JSONObject summary = new JSONObject(overview);
                 if (summary.has("stats") && summary.has("online")) {
                     // Scheduling and queue checks do not need to read any shipment history.
-                    if (!withSnapshot) return displayCache = new DisplayCache(null, overview);
+                    if (!withSnapshot) return displayCache = new DisplayCache(null, overview, null);
                     String root = scalarText(db, "SELECT COALESCE((SELECT snapshot FROM assistant_display WHERE id=1),'')");
                     if (!root.isEmpty()) {
                         displayRows = ShipmentRows.load(db, ShipmentRows.DISPLAY);
-                        return displayCache = new DisplayCache(displayRows.expand(ShipmentRows.DISPLAY, root), overview);
+                        String expanded = displayRows.expand(ShipmentRows.DISPLAY, root);
+                        return displayCache = new DisplayCache(expanded, overview, null);
                     }
                 }
             } catch (org.json.JSONException invalid) { /* Rebuild a damaged derived cache from the original state. */ }
@@ -132,7 +176,7 @@ public final class AssistantStore extends SQLiteOpenHelper {
         }
         JSONObject overview = new JSONObject().put("localRevision", revision).put("stats", new JSONObject().put("total", total).put("picked", picked))
                 .put("online", result.getJSONObject("online"));
-        return new DisplayCache(result.toString(), overview.toString());
+        return new DisplayCache(result.toString(), overview.toString(), result);
     }
 
     public synchronized JSONObject snapshot() throws Exception { return dispatch("snapshot", new JSONObject()); }
@@ -195,7 +239,7 @@ public final class AssistantStore extends SQLiteOpenHelper {
             measure(observer, "upgrade_backup", () -> { backupBeforeUpgrade(state); return null; });
             JSONObject request = new JSONObject().put("action", action).put("payload", payload);
             String committed = snapshotCache != null && ("syncMeta".equals(action) || "syncMetadata".equals(action))
-                    ? new JSONObject().put("at", projectionAt).put("snapshot", new JSONObject(snapshotCache)).toString() : null;
+                    ? "{\"at\":" + projectionAt + ",\"snapshot\":" + snapshotCache + "}" : null;
             String raw = engine.dispatch(state, request.toString(), committed, observer);
             JSONObject output = measure(observer, "json", () -> new JSONObject(raw));
             if (sourceMessage != null) {

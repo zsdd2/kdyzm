@@ -159,6 +159,14 @@ var PickCodeLogistics = (function () {
     return event && event.provider === 'pdd' && (event.providerStatus === 'OUT_CABINET'
       || /^OUT_CABINET_/.test(event.providerSubStatus || ''));
   }
+  function pddShopEntry(event) {
+    if (!event || event.provider !== 'pdd' || event.providerStatus !== 'IN_CABINET'
+      || event.providerSubStatus !== 'IN_CABINET_401' || event.providerStatusTag !== '待取件') return '';
+    var value = text(event.description);
+    if (UNREALIZED.test(value) || REMINDER.test(value) || pickupCycleReset(value) || /取消|撤销|未收到|误投|疑似|是否/.test(value)) return '';
+    var match = /^您的快件已派送至【([一-鿿a-zA-Z0-9 -]{2,80}店)[(（]电话[:：][0-9* -]{5,24}[)）]】[，,]自提点电话[:：][0-9* -]{5,24}[，,]请您凭取件码领取快件(?:[，,。]|$)/.exec(value);
+    return match && !/\d{7}|电话|取件码|快递员/.test(match[1]) && clean(match[1]) === match[1] ? match[1] : '';
+  }
   function timePrecision(value) {
     var raw = text(value);
     if (/^\d{10,13}$/.test(raw)) return 'second';
@@ -184,7 +192,7 @@ var PickCodeLogistics = (function () {
   }
   function pickupEvidence(events, rules, activeOnly) {
     var empty = { arrivalAt: 0, arrivalAtSource: 'unknown', arrivalAtPrecision: 'unknown', station: '', stationSource: 'unknown' };
-    var station = '', i, event, description, described, describedMatch, card, candidate, arrival;
+    var station = '', i, event, description, described, describedMatch, card, candidate, arrival, shop;
     events = Array.isArray(events) ? events : [];
     // Backfill must not revive a completed pickup; history readers still retain its arrival milestone.
     if (events.some(function (item) { return !item.time && (pickupCycleReset(item.description) || activeOnly && (pddCabinetExit(item) || PERSONAL_COMPLETION.test(item.description) || eventStatus(item.description, 'unknown', rules) === 'signed')); })) return empty;
@@ -193,11 +201,12 @@ var PickCodeLogistics = (function () {
       if (pickupCycleReset(description) || activeOnly && PERSONAL_COMPLETION.test(description)) break;
       if (activeOnly && pddCabinetExit(event)) break;
       describedMatch = stationMatch(description, rules);
-      described = describedMatch ? describedMatch.station : '';
+      shop = !describedMatch && pddShopEntry(event);
+      described = describedMatch ? describedMatch.station : shop;
       card = event.station ? clean(event.station) : '';
       candidate = !described || genericPickupStation(described) ? card || described : described;
       if (pddCabinetExit(event) && (genericPickupStation(candidate) || pickupAddressPlaceholder(candidate))) continue;
-      arrival = !pddCabinetExit(event) && pickupArrivalEvent(description, candidate, rules);
+      arrival = !!shop || !pddCabinetExit(event) && pickupArrivalEvent(description, candidate, rules);
       if (activeOnly && !arrival && eventStatus(description, 'unknown', rules) === 'signed') break;
       if (candidate && (arrival || pddCabinetExit(event) || /取件|取货|自提|代收/.test(description)
         || (describedMatch && describedMatch.ruleId && describedMatch.kind === 'location'))) station = station || candidate;
@@ -385,7 +394,9 @@ var PickCodeLogistics = (function () {
     return output;
   }
   return { defaults: defaults, validateRule: validateRule, validateRules: validateRules, pickupStation: pickupStation, pickupAddress: pickupAddress, pickupArrivalEvent: pickupArrivalEvent, pddCabinetExit: pddCabinetExit,
-    pickupEvidence: pickupEvidence, doorstepEvidence: doorstepEvidence, eventTimeIssue: eventTimeIssue, catalogStation: catalogStation, catalogPickupEvidence: catalogPickupEvidence, eventStatus: eventStatus, homeDeliveryCompleted: homeDeliveryCompleted, genericPickupStation: genericPickupStation, pickupAddressPlaceholder: pickupAddressPlaceholder,
+    pddShopEntry: pddShopEntry, pickupEvidence: pickupEvidence, doorstepEvidence: doorstepEvidence, eventTimeIssue: eventTimeIssue,
+    catalogStation: catalogStation, catalogPickupEvidence: catalogPickupEvidence, eventStatus: eventStatus, homeDeliveryCompleted: homeDeliveryCompleted,
+    genericPickupStation: genericPickupStation, pickupAddressPlaceholder: pickupAddressPlaceholder,
     pickupCycleReset: pickupCycleReset, test: function (rule, sample) {
       var draft = {}, key;
       if (rule && typeof rule === 'object' && !Array.isArray(rule)) {

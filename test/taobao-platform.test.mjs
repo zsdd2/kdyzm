@@ -12,16 +12,82 @@ const ARRIVED = Date.parse('2026-11-09T17:59:37+08:00');
 const target = { platformOrderId: 'synthetic-order', orderDate: Date.parse('2026-11-06T12:20:09+08:00'),
   orderDateOrigin: 'detail', orderDatePrecision: 'second', shipments: [{ waybillNo: 'SYNTHETIC-TB-86', carrier: '申通快递', status: 'arrived' }] };
 const reply = data => new Response(JSON.stringify(data).replace(/[^\x00-\x7f]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
-async function collect({ fields = capture.fields, transit = capture.transit, order = target, calls = [], full = false } = {}) {
-  return createCollector({ now: () => NOW, fetchImpl: async url => {
+async function collect({ fields = capture.fields, transit = capture.transit, order = target, calls = [], full = false, outside = false } = {}) {
+  const listed = outside ? { id: 'other-order', statusInfo: { text: '待发货' } } : { id: order.platformOrderId, statusInfo: { text: '待收货' } };
+  return createCollector({ now: () => NOW, maxPages: outside ? 1 : undefined, fetchImpl: async url => {
     const u = new URL(url); calls.push(u.hostname);
     if (u.hostname === 'pages-g.m.taobao.com') return new Response(`<script>window['__ICE_SUSPENSE_LOADER__']['undefined'] = ${JSON.stringify({ result: { data: { newLogistics: { fields } } } })};</script>`);
     if (u.hostname === 'buyertrade.taobao.com') return reply(transit);
     if (u.searchParams.has('data')) return reply({ ret: ['SUCCESS'], data: { result: { mainOrders: JSON.parse(u.searchParams.get('data')).page === '1'
-      ? [{ id: order.platformOrderId, statusInfo: { text: '待收货' }, createTime: '2026-11-06 12:20:09' }] : [] } } });
+      ? [{ ...listed, createTime: '2026-11-06 12:20:09' }] : [] } } });
     return reply({ ret: ['SUCCESS'], data: { data: {} } });
-  } })({ platform: 'taobao' }, '_m_h5_tk=SYNTHETIC_1794240000', full ? { knownOrders: [order] } : { targetOrder: order });
+  } })({ platform: 'taobao' }, '_m_h5_tk=SYNTHETIC_1794240000', full || outside ? { knownOrders: [order], incremental: outside } : { targetOrder: order });
 }
+
+test('Taobao keeps an active arrival outside the page limit when both tracks lack evidence, then accepts new pickup proof', async t => {
+  const store = new Store({ key: Buffer.alloc(32, 8), now: () => NOW });
+  t.after(() => store.close());
+  store.saveAccount({ platform: 'taobao', label: '合成淘宝', cookie: 'SYNTHETIC' }, 'a', true);
+  const prior = await collect({
+    fields: { ...capture.fields, multiStage: capture.fields.multiStage.slice(1) },
+    transit: { ...capture.transit, address: capture.transit.address.slice(1) },
+  });
+  const checked = COMPLETED - 60000;
+  const initial = { ...prior.shipments[0], logisticsCheckedAt: checked, logisticsDetailCheckedAt: checked, logisticsUpdatedAt: checked };
+  store.importResult('a', { orders: [target], shipments: [initial] });
+  const saved = () => store.snapshot(['a']).shipments[0];
+  const before = saved();
+  assert.equal(before.status, 'arrived');
+  assert.equal(before.arrivalAt, ARRIVED);
+  const fields = { ...capture.fields, multiStage: [] };
+  for (const [state, transit] of [['empty', { ...capture.transit, address: [] }], ['error', {}]]) {
+    const calls = [];
+    const result = await collect({ outside: true, order: { ...target, shipments: [saved()] }, fields, transit, calls });
+    assert.equal(result.collectionCoverage.reason, 'page_limit');
+    assert.equal(result.collectionCoverage.trackedOutsideWindow, 1);
+    assert.equal(calls.filter(host => host === 'buyertrade.taobao.com').length, 1);
+    assert.equal(calls.filter(host => host === 'pages-g.m.taobao.com').length, 1);
+    store.importResult('a', result);
+    const current = saved();
+    assert.equal(current.logisticsState, state);
+    assert.equal(current.logisticsCheckedAt, NOW);
+    assert.equal(current.logisticsUpdatedAt, checked);
+    assert.deepEqual(current.logisticsEvents, before.logisticsEvents);
+    assert.equal(current.arrivalAt, ARRIVED);
+    assert.equal(current.status, 'arrived');
+    assert.equal(current.picked, false);
+  }
+  store.importResult('a', await collect({ outside: true, order: { ...target, shipments: [saved()] } }));
+  assert.equal(saved().pickupCompletion.completedAt, COMPLETED);
+  assert.equal(saved().picked, true);
+});
+
+test('Taobao only reuses a missing status on the same active waybill and never over a return event', async () => {
+  const fields = { multiPackages: { packages: [{ mailNo: capture.fields.mailNo }, { mailNo: 'NEW-SIBLING' }] } };
+  const split = await collect({ fields, transit: { ...capture.transit, address: [] } });
+  assert.deepEqual(split.shipments.map(item => [item.waybillNo, item.status]), [[capture.fields.mailNo, 'arrived'], ['NEW-SIBLING', 'unknown']]);
+  const returned = await collect({
+    fields: { ...capture.fields, multiStage: [{ title: '退回', labelDesc: { text: '客户拒绝签收，退回中' } }] },
+    transit: {},
+  });
+  assert.equal(returned.shipments[0].status, 'unknown');
+  assert.equal(returned.shipments[0].logisticsEvents.length, 1);
+});
+
+test('Taobao isolates same-number carriers for empty responses, saved status and PC details', async () => {
+  const mailNo = capture.fields.mailNo;
+  const fields = { mailNo, logisticCompany: { name: '中通快递' }, multiStage: [] };
+  const transit = { expressId: mailNo, address: [] };
+  const other = await collect({ fields, transit });
+  assert.equal(other.shipments.find(row => row.carrier === '中通快递').status, 'unknown');
+  const order = { ...target, shipments: [...target.shipments, { waybillNo: mailNo, carrier: 'ZTO', status: 'transit' }] };
+  const same = await collect({ fields, transit, order });
+  assert.equal(same.shipments.find(row => row.carrier === '中通快递').status, 'transit');
+  const mismatched = await collect({ fields, transit: { ...capture.transit, expressId: mailNo, expressName: '申通快递' } });
+  const current = mismatched.shipments.find(row => row.carrier === '中通快递');
+  assert.equal(current.status, 'unknown');
+  assert.equal(current.logisticsEvents.length, 0);
+});
 
 async function legacyTransport(t, { cached = false, extraEvents = [] } = {}) {
   const store = new Store({ key: Buffer.alloc(32, 8), now: () => NOW }); t.after(() => store.close());

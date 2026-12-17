@@ -33,6 +33,17 @@ test('Taobao duplicate parcel descriptors do not duplicate a shipment, and malfo
   assert.equal(parcels[0].logisticsEvents.length, 1);
 });
 
+test('Taobao keeps different providers with the same number separate and never copies ambiguous root codes', () => {
+  const fields = root();
+  fields.multiPackages.packages[1].mailNo = 'A';
+  const read = () => taobaoParcels(fields, target.platformOrderId, 'PARENT-CODE', undefined, NOW);
+  assert.deepEqual(read().map(p => [p.carrier, p.pickupCode]), [['中通快递', '1-2-3456'], ['顺丰速运', '']]);
+  delete fields.logisticCompany.name;
+  assert.ok(read().every(p => !p.pickupCode && !p.logisticsEvents.length));
+  fields.multiPackages.packages[1].fields = { mailNo: 'A', multiStage: [stage('2-3-4567')] };
+  assert.deepEqual(read().map(p => p.pickupCode), ['', '2-3-4567']);
+});
+
 test('Taobao rejects detail fields explicitly belonging to a different parcel', () => {
   const fields = root(); fields.multiPackages.packages[1].fields = { mailNo: 'A', multiStage: [stage('WRONG-CODE')] };
   const parcel = taobaoParcels(fields, target.platformOrderId, '', undefined, NOW).find(p => p.waybillNo === 'B');

@@ -17,12 +17,15 @@ import java.util.concurrent.Executors;
 final class InteractionDiagnostics {
     static final String CAPABILITY = "interaction_diagnostics_v1";
     static final String CORRELATION_CAPABILITY = "interaction_diagnostics_v2";
+    static final String CORE_FAILURE_CAPABILITY = "interaction_core_failures_v1";
     static final String PATH = "/v1/device/diagnostics";
     private static final int MAX_RING = 128;
     private static final int MAX_BATCH = 50;
     static final int MAX_FAILURES = 16;
     private static final String STAGES = "sync|request|validation|import|store_lock|database_read|upgrade_backup|core_init|core_execute|json|projection|persistence|cursor_commit|ack";
-    private static final String ERRORS = "none|network|unauthorized|invalid_response|stale_snapshot|stage_failed|cursor_failed|ack_rejected|collection_failed|credentials_unavailable|unavailable";
+    private static final String CORE_ERRORS = "core_timeout|core_interrupted";
+    private static final String ERRORS = "none|network|unauthorized|invalid_response|stale_snapshot|stage_failed|cursor_failed|ack_rejected"
+            + "|collection_failed|credentials_unavailable|unavailable|" + CORE_ERRORS;
     private static final String[] V2_FIELDS = {"operationId", "appBuild", "dataVersion", "stage", "errorCode", "durationCapped", "failureSummary", "failureCapacity", "failureRetained", "failureDropped"};
     private static final long RETRY_DELAY_MS = 30_000L;
     private static final long MAX_AGE_MS = 604_800_000L;
@@ -125,8 +128,8 @@ final class InteractionDiagnostics {
         }
         void version(String version) { if (version != null && version.matches("[a-f0-9]{64}")) dataVersion = version; }
         void fail(String stage, Throwable failure) {
-            if (!failedStage.isEmpty()) return;
-            failedStage = stage != null && stage.matches(STAGES) ? stage : "sync";
+            if (!"none".equals(errorCode)) return;
+            if (failedStage.isEmpty()) failedStage = stage != null && stage.matches(STAGES) ? stage : "sync";
             errorCode = classify(failure, failedStage);
         }
         void retrySnapshot() {
@@ -134,9 +137,18 @@ final class InteractionDiagnostics {
             failedStage = "";
             errorCode = "none";
         }
+        @Override public void stopped(String stage, long durationMs, CoreEngine.StopReason reason) {
+            if (!"core_init".equals(stage) && !"core_execute".equals(stage)) return;
+            if (failedStage.isEmpty()) {
+                failedStage = stage;
+                errorCode = reason == CoreEngine.StopReason.INTERRUPTED ? "core_interrupted" : "core_timeout";
+            }
+            record(stage, durationMs, false);
+        }
         @Override public void record(String stage, long durationMs, boolean success) {
             if (stage == null || !stage.matches(STAGES)) return;
-            if (!success) fail(stage, null);
+            // A finally block may observe failure before the enclosing catch has its cause.
+            if (!success && failedStage.isEmpty()) failedStage = stage;
             emit("accounts", "import", stage, success ? "success" : "error", 0, durationMs, 0, 0, null, null);
         }
         void emit(String kind, String phase, String stage, String result, int status, long durationMs,
@@ -148,8 +160,9 @@ final class InteractionDiagnostics {
         }
         private void decorate(JSONObject value, String stage, boolean summary) {
             try {
+                String code = "none".equals(errorCode) && !failedStage.isEmpty() ? classify(null, failedStage) : errorCode;
                 value.put("operationId", id).put("appBuild", BuildConfig.VERSION_CODE).put("stage", stage)
-                        .put("errorCode", "error".equals(value.optString("result")) ? errorCode : "none")
+                        .put("errorCode", "error".equals(value.optString("result")) ? code : "none")
                         .put("failureSummary", summary);
                 if (!dataVersion.isEmpty()) value.put("dataVersion", dataVersion);
             } catch (Exception impossible) { /* Only fixed fields enter this object. */ }
@@ -245,6 +258,11 @@ final class InteractionDiagnostics {
     }
 
     void scheduleUpload(String expectedSession, String baseUrl, String token, boolean development, boolean correlationSupported) {
+        scheduleUpload(expectedSession, baseUrl, token, development, correlationSupported, false);
+    }
+
+    void scheduleUpload(String expectedSession, String baseUrl, String token, boolean development,
+                        boolean correlationSupported, boolean coreFailuresSupported) {
         final List<Entry> batch;
         final String capturedSession;
         synchronized (lock) {
@@ -272,6 +290,8 @@ final class InteractionDiagnostics {
                 long now = System.currentTimeMillis();
                 for (Entry entry : batch) {
                     JSONObject copy = new JSONObject(entry.payload.toString());
+                    if (correlationSupported && !coreFailuresSupported && copy.optString("errorCode").matches(CORE_ERRORS))
+                        copy.put("errorCode", "stage_failed");
                     if (!correlationSupported) for (String key : V2_FIELDS) copy.remove(key);
                     else if (copy.optBoolean("failureSummary")) synchronized (lock) {
                         copy.put("failureCapacity", MAX_FAILURES).put("failureRetained", failures.size())

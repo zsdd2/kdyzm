@@ -4,7 +4,7 @@ import { stationKey } from './station-text.mjs';
 import { stationLocationConflict } from './station-automation.mjs';
 import { stationSubLocation } from '../public/station-location.js';
 import { extractCourierContacts } from './logistics-contacts.js';
-import { effectivePicked, pickupCompletionState } from './pickup-completion.mjs';
+import { detectPickupCompletion, effectivePicked, pickupCompletionState } from './pickup-completion.mjs';
 import { shippingEvent } from './shipment-lifecycle.mjs';
 
 const logistics = globalThis.PickCodeLogistics;
@@ -82,11 +82,29 @@ function explicitAddressForStoredArrival(shipment, events, pickup, catalog, rule
   return pickup.station;
 }
 
+// PDD can wrap the same station in a different alias on exit. Require both scans in this cycle.
+function completedCabinetArrival(shipment, events, candidate, startedAt, now) {
+  const completion = pickupCompletionState(shipment);
+  if (!effectivePicked(completion) || !completion.autoPicked || shipment.logisticsTruncated || candidate.time <= startedAt
+    || completion.completedAt <= candidate.time || completion.evidence?.ruleId !== 'builtin-pdd-out-cabinet-v1') return false;
+  const [exit, entry] = events;
+  if (!entry || entry.time !== candidate.time || entry.provider !== 'pdd' || entry.providerStatus !== 'IN_CABINET'
+    || entry.providerSubStatus !== 'IN_CABINET_401' || entry.providerStatusTag !== '待取件'
+    || exit.time !== completion.completedAt || logistics.eventTimeIssue(entry, now) || logistics.eventTimeIssue(exit, now)
+    || events.some(other => other !== entry && other.time === entry.time)) return false;
+  const verified = detectPickupCompletion(shipment, { now });
+  return !!verified && verified.ruleId === completion.evidence.ruleId && verified.fingerprint === completion.evidence.fingerprint;
+}
+
 export function projectShipmentView(shipment, { platform, orderStatus = '', catalog = [], rules, now = Date.now(), evidenceKey = '' } = {}) {
   const events = (shipment.logisticsEvents || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0));
   const doorstep = logistics.doorstepEvidence(events, { platform, carrier: shipment.carrier }, now);
-  const pickup = logistics.catalogPickupEvidence(events, catalog, rules);
-  const textualPickup = logistics.pickupEvidence(events, rules);
+  const cycle = shipment.pickupCycle;
+  const startedAt = cycle?.evidenceKey && cycle.evidenceKey !== 'initial' ? cycle.startedAt || 0 : 0;
+  const currentEvents = platform === 'pdd' ? events.filter(event => !logistics.pddShopEntry(event)
+    || event.time > startedAt && !logistics.eventTimeIssue(event, now)) : events;
+  const pickup = logistics.catalogPickupEvidence(currentEvents, catalog, rules);
+  const textualPickup = logistics.pickupEvidence(currentEvents, rules);
   const exitUsedAsArrival = platform === 'pdd' && shipment.arrivalAtSource === 'platform_event'
     && events.some(event => event.time && event.time === shipment.arrivalAt && logistics.pddCabinetExit(event));
   const explicitAddress = explicitAddressForStoredArrival(shipment, events, textualPickup, catalog, rules, now);
@@ -111,8 +129,13 @@ export function projectShipmentView(shipment, { platform, orderStatus = '', cata
     && stationKey(candidate.station) !== stationKey(rawStation);
   const trustedArrival = timestampKnown(shipment.arrivalAt, now) && ['platform_event', 'locker_arrival', 'locker_created'].includes(shipment.arrivalAtSource);
   const completed = !!shipment.picked || effectivePicked(pickupCompletionState(shipment));
+  const shopEntry = platform === 'pdd' && !shipment.arrivalAt && !doorstep.arrivalAt && candidate?.usableForCurrent
+    && candidate.time === textualPickup.arrivalAt && candidate.station && stationKey(candidate.station) === stationKey(rawStation)
+    && currentEvents.some(event => event.time === candidate.time && logistics.pddShopEntry(event) === candidate.station);
   const unknownArrival = { arrivalAt: 0, arrivalAtSource: 'unknown', arrivalAtPrecision: 'unknown' };
-  const arrival = exitUsedAsArrival ? candidate?.usableForCurrent
+  const cabinetHistory = platform === 'pdd' && confirmedAlias && !shipment.arrivalAt && !doorstep.arrivalAt
+    && completedCabinetArrival(shipment, events, candidate, startedAt, now);
+  const arrival = exitUsedAsArrival || shopEntry || cabinetHistory ? candidate?.usableForCurrent
     ? { arrivalAt: candidate.time, arrivalAtSource: candidate.source, arrivalAtPrecision: candidate.precision } : unknownArrival
     : stationConflict || reset && !candidate || shipment.arrivalAt && !timestampKnown(shipment.arrivalAt, now) ? unknownArrival
     : confirmedAlias && !completed && !trustedArrival ? { arrivalAt: candidate.time, arrivalAtSource: candidate.source, arrivalAtPrecision: candidate.precision }
@@ -135,7 +158,7 @@ export function projectShipmentView(shipment, { platform, orderStatus = '', cata
   return { version: 1, status, deliveryMode, awaitingShipment,
     shippedAt: shipment.shippedAt || 0, shippedAtSource: shipment.shippedAtSource || 'unknown', shippedAtPrecision: shipment.shippedAtPrecision || 'unknown',
     ...arrival, arrivalEvidence,
-    stationSource: shipment.stationSource || 'unknown',
+    stationSource: shopEntry && !shipment.station ? 'platform_event' : shipment.stationSource || 'unknown',
     requiresReceiptConfirmation: !returning && !received && !shipment.archived && !shipment.hidden && !shipment.deleted
       && (deliveryMode === 'doorstep' || status === 'signed' && deliveryMode === 'unknown'),
     station, courierPhones: contacts.phones,
@@ -157,7 +180,8 @@ export class ShipmentViewCache {
     // A future event becoming usable invalidates its projection without a per-second cache key.
     const evidenceKey = hash(JSON.stringify([3, platform, orderStatus, catalog, rules, shipment.status, shipment.station, shipment.stationSource, shipment.carrier,
       shipment.arrivalAt, shipment.arrivalAtSource, shipment.arrivalAtPrecision, shipment.shippedAt, shipment.shippedAtSource, shipment.shippedAtPrecision,
-      shipment.picked, shipment.pickupCompletion, shipment.pickupCycle, shipment.archived, shipment.hidden, shipment.deleted, events,
+      shipment.picked, shipment.pickupCompletion, shipment.pickupCycle, shipment.archived, shipment.hidden, shipment.deleted,
+      !!shipment.logisticsTruncated, events,
       events.map(event => timestampKnown(event.time, now)), timestampKnown(shipment.arrivalAt, now), timestampKnown(shipment.shippedAt, now)]));
     let cached = this.entries.get(shipment.id);
     if (cached?.evidenceKey !== evidenceKey) {

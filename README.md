@@ -3,7 +3,7 @@
 <!-- release-versions:start -->
 | 后台 | Android App | 浏览器插件 |
 | --- | --- | --- |
-| 3.2.17 | 3.2.14 | 1.2.1 |
+| 3.2.18 | 3.2.15 | 1.2.1 |
 <!-- release-versions:end -->
 
 [版本记录](CHANGELOG.md) · [发行与下载](https://github.com/zsdd2/kdyzm/releases)

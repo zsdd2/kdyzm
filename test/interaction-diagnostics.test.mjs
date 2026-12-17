@@ -50,6 +50,16 @@ test('correlated diagnostics strictly validate metadata and deduplicate retained
   assert.equal('operationId' in ring.read().events.at(-1), false);
 });
 
+test('only server recognition conflicts can carry a fixed reason', () => {
+  const ring = createInteractionDiagnostics();
+  const event = { phase: 'request', kind: 'recognition', status: 409, result: 'error', recognitionConflict: 'RECOGNITION_REPORT_CONFLICT' };
+  assert.throws(() => ring.recordClient('device-a', [event]), /字段/);
+  ring.recordServer({ ...event, recognitionConflict: 'unexpected text' });
+  ring.recordServer({ ...event, kind: 'operations' });
+  ring.recordServer(event);
+  assert.deepEqual(ring.read().events.map(row => row.recognitionConflict), [undefined, undefined, 'RECOGNITION_REPORT_CONFLICT']);
+});
+
 test('interaction ring validates events, bounds retention, and paginates by sequence', () => {
   let current = 1000;
   const ring = createInteractionDiagnostics({ now: () => current++, capacity: 2 });
@@ -81,6 +91,43 @@ test('interaction ring validates events, bounds retention, and paginates by sequ
   assert.equal(ring.read({ after: 500 }).resetRequired, true);
   assert.equal(ring.read({ windowId: 'restarted' }).resetRequired, true);
   assert.doesNotThrow(() => ring.recordServer({ kind: 'snapshot', result: 'not-a-result' }, 'device-a'));
+});
+
+function recordSnapshots(ring, count) {
+  for (let i = 0; i < count; i++) ring.recordServer({ kind: 'snapshot', phase: 'request', result: 'not_modified', status: 304 });
+}
+
+test('the default window keeps all 930 events after the previous audit cursor across ten pages', () => {
+  const ring = createInteractionDiagnostics();
+  recordSnapshots(ring, 827);
+  const { windowId, lastSeq } = ring.stats();
+  recordSnapshots(ring, 930);
+  let after = lastSeq;
+  for (let page = 0; page < 10; page++) {
+    const result = ring.read({ windowId, after, limit: 100 });
+    assert.equal(result.resetRequired, false);
+    assert.equal(result.events[0].seq, after + 1);
+    assert.equal(result.events.length, page === 9 ? 30 : 100);
+    for (const event of result.events) assert.equal(event.seq, ++after);
+    assert.equal(result.nextCursor, page === 9 ? null : after);
+  }
+  assert.equal(after, 1757);
+  assert.equal(ring.stats().dropped, 0);
+});
+
+test('the default window forgets a failure retry key only when its summary is evicted', () => {
+  const ring = createInteractionDiagnostics();
+  const summary = { kind: 'sync_job', phase: 'sync', result: 'error', operationId: 'e'.repeat(32),
+    stage: 'request', errorCode: 'network', failureSummary: true };
+  ring.recordClient('device-a', [summary]);
+  recordSnapshots(ring, 2047);
+  assert.deepEqual(ring.recordClient('device-a', [summary]), { accepted: 1 });
+  assert.deepEqual(ring.read().window, { firstSeq: 1, lastSeq: 2048, retained: 2048, dropped: 0, total: 2048 });
+  recordSnapshots(ring, 1);
+  ring.recordClient('device-a', [summary]);
+  const page = ring.read({ after: 2049 });
+  assert.deepEqual(page.window, { firstSeq: 3, lastSeq: 2050, retained: 2048, dropped: 2, total: 2050 });
+  assert.equal(page.events[0].failureSummary, true);
 });
 
 async function setup(t) {
@@ -133,10 +180,12 @@ test('device upload is isolated from read-only diagnostics and server completion
   assert.equal(compact.status, 200);
   assert.equal(compact.data.metadataOnly, false);
   assert.ok(compact.data.capabilities.includes('interaction_diagnostics_v2'));
+  assert.ok(compact.data.capabilities.includes('interaction_core_failures_v1'));
   assert.ok(compact.data.orders.length > 0);
   const metadata = await f.request(`/v1/snapshot?view=compact&dataVersion=${compact.data.dataVersion}`, { token: f.device.token });
   assert.equal(metadata.status, 200);
   assert.equal(metadata.data.metadataOnly, true);
+  assert.ok(metadata.data.capabilities.includes('interaction_core_failures_v1'));
   assert.equal('orders' in metadata.data, false);
   assert.equal((await f.request('/v1/snapshot?view=compact&dataVersion=' + compact.data.dataVersion, { token: f.device.token, headers: { 'If-None-Match': metadata.headers.get('etag') } })).status, 304);
   const failed = await f.request('/v1/snapshot?accountId=outside', { token: f.device.token });
@@ -155,4 +204,21 @@ test('device upload is isolated from read-only diagnostics and server completion
     assert.equal('body' in event, false);
   }
   assert.equal((await f.request('/v1/diagnostics/interactions?limit=1&limit=2', { token: f.diagnosticToken })).status, 400);
+});
+
+test('device core failures keep their fixed reasons through the HTTP diagnostic window', async t => {
+  const f = await setup(t);
+  const errors = ['core_timeout', 'core_interrupted', 'stage_failed'];
+  const events = errors.map((errorCode, index) => ({
+    kind: 'sync_job', result: 'error', stage: 'core_execute', operationId: String(index).repeat(32), errorCode, failureSummary: true
+  }));
+  const upload = body => f.request('/v1/device/diagnostics', { method: 'POST', token: f.device.token, body: { events: body } });
+  assert.equal((await upload([{ ...events[0], errorCode: 'core_timeout private text' }])).status, 400);
+  assert.equal((await upload([{ ...events[1], stack: 'private text' }])).status, 400);
+  const accepted = await upload(events);
+  assert.equal(accepted.status, 202);
+  assert.equal(accepted.data.accepted, events.length);
+  const read = await f.request('/v1/diagnostics/interactions', { token: f.diagnosticToken });
+  assert.deepEqual(read.data.events.filter(item => item.failureSummary).map(item => item.errorCode), errors);
+  assert.deepEqual(read.data.operations.map(item => item.errorCodes), errors.map(code => [code]));
 });

@@ -55,6 +55,26 @@ test('reports and snapshots isolate devices, reject foreign candidates and ackno
   assert.equal((await submit({ schemaVersion: 1, items: [report('ended')] })).status, 409);
 });
 
+test('recognition 409 diagnostics distinguish batch rollback, source conflict and closed candidates without reporting payloads', async t => {
+  const { service, request, device, shipment, report } = await setup(t);
+  const post = items => request('/v1/recognition-issues', { token: device.token, body: { schemaVersion: 1, items } });
+  const lost = { ...report('lost'), revision: 2, state: 'resolved' };
+  assert.equal((await post([report(), lost])).status, 409);
+  assert.deepEqual((await request('/v1/snapshot', { token: device.token })).data.recognitionIssues, []);
+  assert.equal((await post([report()])).status, 200);
+  assert.equal((await post([{ ...report(), sourceId: 'differentSource' }])).status, 409);
+  service.store.db.prepare("UPDATE shipments SET data=json_set(data,'$.picked',1) WHERE id=?").run(shipment.id);
+  assert.equal((await post([report('closed')])).status, 409);
+  const events = service.interactionDiagnostics.read().events.filter(event => event.kind === 'recognition');
+  assert.deepEqual(events.map(event => [event.status, event.recognitionConflict, event.count]), [
+    [409, 'RECOGNITION_REPORT_UNKNOWN', 2], [200, undefined, 1],
+    [409, 'RECOGNITION_REPORT_CONFLICT', 1], [409, 'RECOGNITION_SOURCE_INACTIVE', 1]
+  ]);
+  for (const text of [report().id, report().source.fragment, 'differentSource', shipment.id]) {
+    assert.equal(JSON.stringify(events).includes(text), false);
+  }
+});
+
 test('one invalid report rolls back the batch; admin review is bounded and excludes completed samples', async t => {
   const { service, request, shipment, device, report } = await setup(t);
   const result = await request('/v1/recognition-issues', { token: device.token, body: { schemaVersion: 1,

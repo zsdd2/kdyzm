@@ -88,7 +88,7 @@
     {
       "path": "android/app/build.gradle",
       "size": 4146,
-      "sha256": "d997aef32d6ab68799b60802876331d2c6894405f07764bb195174ff4bdb8cae"
+      "sha256": "f67a4a98c9154f1f46ffa79ca32d032218cfe937c98844d31130aba43da0fcdb"
     },
     {
       "path": "android/app/src/main/AndroidManifest.xml",
@@ -127,13 +127,18 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/AssistantStore.java",
-      "size": 17989,
-      "sha256": "710183da7ce24102858f42387d011721875138c02dc5889dab3a894b1c39cf62"
+      "size": 20886,
+      "sha256": "cb7e29aad827efe0d4777450f026c47df039e08cda09b88ec88a9834fbcd4dd4"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/BackendRoutes.java",
       "size": 4324,
       "sha256": "1919aec867cd2493c84ca672801ecd14cb729dd0562236d36d0f5cb7d5561cb1"
+    },
+    {
+      "path": "android/app/src/main/java/local/pickcode/assistant/BridgeReply.java",
+      "size": 2711,
+      "sha256": "ed82783d13292c9e73d08b84e873b3919d753bb258c8a99ae0272ff4a476867d"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/CollectionJobWarnings.java",
@@ -142,8 +147,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/CoreEngine.java",
-      "size": 4771,
-      "sha256": "ecaf80095c7bb69722999ff93fc7fc71285f44fb52b77396518595beca9a0749"
+      "size": 6721,
+      "sha256": "f865723c7dfc6837a7d6562066b995b908277f131915dc5e6e575c6639ff05d6"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/DeepSeekClient.java",
@@ -152,8 +157,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/InteractionDiagnostics.java",
-      "size": 21649,
-      "sha256": "365524e93e4eed359e18dfe19edba92726ce55ed2fba6e4b675452bb0e98161e"
+      "size": 23035,
+      "sha256": "1425f114b0b1444cf88b8ee0f4577b35a827a95fd1858965dd0c2e64ff1bbcb9"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/LargeWidgetProvider.java",
@@ -167,8 +172,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/MainActivity.java",
-      "size": 47199,
-      "sha256": "6f9bc5528f0756a775c03b812a9aae3af4368e0af34ea52440466c26f1e2960c"
+      "size": 47283,
+      "sha256": "d5556ddff929f754056fa582aac4120685cf55268f4b519627270235481a41da"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineChangeSubscription.java",
@@ -187,13 +192,13 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
-      "size": 110648,
-      "sha256": "95c53efb72a93e08fc71c5ed505b47ae71427ebf6e1846edf2e4c1c5bc71c270"
+      "size": 111672,
+      "sha256": "3f2790b632a8a763e3c2e4bbcbd1f2e45f8f9cd28ac1768ee9110785ef865b50"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
-      "size": 9142,
-      "sha256": "870e0f1ae3a8fe4c8b6fb13b7663013413b0e967aa3a34041bc408be47dda961"
+      "size": 9247,
+      "sha256": "f89d88599aa5ec11b7baaabab2df9fec64e1a149ee55e466c4f67534c8cac129"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncWindow.java",
@@ -597,8 +602,8 @@
     },
     {
       "path": "core/pickcode-core.js",
-      "size": 216648,
-      "sha256": "a3ad4939dd8f571b1a831a78c042ca9acc82fc654c89ebc3e6adc047c7d788b4"
+      "size": 224899,
+      "sha256": "9869d94f3e1c981ba6ef67f131296b45c4ebb0b008c08f2aaa884c8937910cd3"
     },
     {
       "path": "docs/android-install.md",
@@ -623,17 +628,17 @@
     {
       "path": "manifest.json",
       "size": 3242,
-      "sha256": "e734a83ce5ebae5892045701f787fd0ece9cab7ecffdc589327f9d221e06b170"
+      "sha256": "663d43f0fa2a50c46efe981a01dd2e5344ad405cbc2cd6289f8a889669084799"
     },
     {
       "path": "package-lock.json",
       "size": 263601,
-      "sha256": "b58cb15bcf80c416641bd88f1a357bd35c009d927d35dc0d086b74b519650e5d"
+      "sha256": "23f2f19b3ec181f12181965fb8281b10614abf5c0ff666d4f73b1858e0ec3844"
     },
     {
       "path": "package.json",
       "size": 2193,
-      "sha256": "55a89286faea1e079e9dc71f36fb6c762b2a2b00f387bad1a510b8a4276c92ba"
+      "sha256": "46ccd177f5a4352f8472f7343cf3697468009e92136886cd74ec30c7cdbf594f"
     },
     {
       "path": "pages.json",
@@ -782,8 +787,8 @@
     },
     {
       "path": "server/src/logistics-rules.js",
-      "size": 31652,
-      "sha256": "405875463fd34df27dac6b30fd523a632c2db73b5416be1e204c3ca151aca3a4"
+      "size": 32530,
+      "sha256": "091af8aa974c632a4ed07c8450e41cd2826b4a062cfbefd0dd54554dd9c14bf4"
     },
     {
       "path": "services/ai-service-view.js",
@@ -792,8 +797,8 @@
     },
     {
       "path": "services/assistant.js",
-      "size": 45386,
-      "sha256": "58f5218fe12f5617a9f6dea67cbe036ad6998f6430c55b7d94046d25fbfcfeb3"
+      "size": 46754,
+      "sha256": "cacb3b872b15c01b587b5d641e11506c96429ebac002a33e408a587e7eee15c5"
     },
     {
       "path": "services/item-patch.js",

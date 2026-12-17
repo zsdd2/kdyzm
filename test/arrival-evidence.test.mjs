@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RecognitionWorkflow } from '../src/recognition-workflow.mjs';
 import { Store } from '../src/store.mjs';
+import { detectPickupCompletion } from '../src/pickup-completion.mjs';
 import { projectShipmentView, ShipmentViewCache } from '../src/shipment-view.mjs';
 import { NOW, ARRIVAL, STATION, WRAPPED, catalog, arrivalEvent, completedEvent, arrivalSamples } from './fixtures/recognition-reliability.mjs';
 
@@ -46,6 +47,61 @@ test('confirmed completion preserves a historical candidate without promoting an
   assert.equal(confirmed.arrivalAt, 0);
   assert.equal(confirmed.arrivalEvidence.candidates[0].time, ARRIVAL);
   assert.equal(confirmed.arrivalEvidence.candidates[0].usableForCurrent, true);
+});
+
+// PDD-EXIT-HISTORY-01. The exit wraps a known station in a provider alias.
+function completedCabinet() {
+  const entry = arrivalEvent('pdd', STATION, { providerStatusTag: '待取件' });
+  const exit = { ...completedEvent('pdd'), providerStatusTag: '已取件' };
+  const logisticsEvents = [exit, entry];
+  const evidence = detectPickupCompletion({ logisticsEvents }, { now: NOW });
+  assert.equal(evidence?.ruleId, 'builtin-pdd-out-cabinet-v1');
+  return { station: WRAPPED, status: 'arrived', picked: true, arrivalAt: 0, logisticsEvents,
+    pickupCompletion: { version: 1, autoPicked: true, completedAt: exit.time, evidence } };
+}
+
+test('PDD-EXIT-HISTORY-01 preserves entry time after a confirmed exit at a verified alias', t => {
+  const value = completedCabinet();
+  const options = { platform: 'pdd', catalog, rules, now: NOW };
+  const cache = new ShipmentViewCache();
+  const view = cache.project(value, options);
+  assert.equal(view.arrivalAt, ARRIVAL);
+  assert.equal(view.arrivalAtPrecision, 'second');
+  assert.equal(view.requiresReceiptConfirmation, false);
+  assert.equal(cache.project({ ...value, logisticsTruncated: true }, options).arrivalAt, 0);
+  const store = new Store({ key: Buffer.alloc(32, 3), now: () => NOW, getLogisticsRules: () => rules, getStationRules: () => ({ stations: catalog }) });
+  t.after(() => store.close());
+  store.saveAccount({ platform: 'pdd', label: 'synthetic', cookie: 'SYNTHETIC' }, 'fixture', true);
+  const sync = events => {
+    store.importResult('fixture', { orders: [{ platformOrderId: 'synthetic', orderDate: ARRIVAL - 86400000 }],
+      shipments: [{ platformOrderId: 'synthetic', waybillNo: 'SYNTHETIC', status: 'arrived', logisticsState: 'ok', logisticsCheckedAt: NOW,
+        arrivalAt: 0, arrivalAtSource: 'unknown', logisticsEvents: events }] });
+    return store.snapshot(['fixture']).shipments[0];
+  };
+  assert.equal(sync(value.logisticsEvents.slice(1)).arrivalAt, ARRIVAL);
+  for (const events of [value.logisticsEvents, value.logisticsEvents.toReversed()]) {
+    const shipment = sync(events);
+    assert.equal(shipment.picked, true);
+    assert.equal(shipment.pickupCompletion.completedAt, value.logisticsEvents[0].time);
+    assert.equal(shipment.platformView.arrivalAt, ARRIVAL);
+    assert.equal(shipment.arrivalAt, ARRIVAL);
+  }
+});
+
+test('PDD-EXIT-HISTORY-01 rejects unverified, stale, contradictory and cross-platform entry evidence', () => {
+  const value = completedCabinet();
+  const [exit, entry] = value.logisticsEvents;
+  const view = (change, options) => projectShipmentView({ ...value, ...change }, { platform: 'pdd', catalog, rules, now: NOW, ...options });
+  for (const platform of ['jd', 'taobao']) assert.equal(view({}, { platform }).arrivalAt, 0);
+  assert.equal(view({}, { catalog: [] }).arrivalAt, 0);
+  assert.equal(view({ pickupCycle: { evidenceKey: 'new', startedAt: entry.time } }).arrivalAt, 0);
+  assert.equal(view({ pickupCompletion: { ...value.pickupCompletion, manualOverride: 'pending' } }).arrivalAt, 0);
+  for (const logisticsEvents of [[exit], [entry], [exit, { ...entry, providerStatusTag: '' }], [exit, { ...entry, time: exit.time }],
+    [exit, entry, { time: entry.time + 1000, description: '快件已改派' }], [exit, { ...entry, timeText: String(entry.time - 10000) }],
+    [exit, entry, arrivalEvent('pdd', '另一花园驿站')], [exit, entry, { ...entry, time: entry.time + 1000, description: '再入柜' }],
+    [{ ...exit, description: '包裹未领取' }, entry]]) assert.equal(view({ logisticsEvents }).arrivalAt, 0);
+  const trusted = { arrivalAt: entry.time + 1000, arrivalAtSource: 'locker_arrival' };
+  assert.equal(view(trusted).arrivalAt, trusted.arrivalAt);
 });
 
 test('confirmed aliases cannot erase card, building or cabinet conflicts', () => {

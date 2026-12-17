@@ -65,6 +65,16 @@ export function observeParcelEta(observations, detail, observedAt) {
         : shipment.waybillVerification === 'unverified' ? 'unverified_waybill' : 'returned';
       continue;
     }
+    const account = detail.order.accountId;
+    const waybill = typeof shipment.waybillNo === 'string' ? shipment.waybillNo.trim() : '';
+    if (typeof account === 'string' && account && waybill && shipment.logisticsState === 'ok') {
+      const identity = ref(JSON.stringify([platform, account, waybill]));
+      if (row.waybillRef && row.waybillRef !== identity) {
+        row.exclusion = 'waybill_changed';
+        continue;
+      }
+      row.waybillRef = identity;
+    }
 
     const shipping = knownMilestone(view, 'shippedAt', ['platform_event'], view.quality?.shippedTime, observedAt);
     const arrival = ['station', 'locker'].includes(view.deliveryMode) && !row.stationConflict

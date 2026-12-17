@@ -1,3 +1,4 @@
+import { carrierKey, genericCarrier } from './shipment-carrier.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -109,20 +110,9 @@ function pickupData(input = {}, old = {}, events = [], rules, now = Date.now(), 
   // Legacy cache timestamps and station names carry no provenance on their own.
   return result;
 }
-const genericCarrier = value => /^(?:快递|物流|快递公司|物流公司|其他|其它|其他快递|其它快递|未知|未知快递|未知物流|UNKNOWN|OTHER|EXPRESS)$/iu.test(String(value || '').normalize('NFKC').trim());
 // Older PDD imports stored cabinet.companyName pickup operators in the carrier field.
 const pddCabinetCarrier = (value, platform) => platform === 'pdd' && /(?:代收点|快递超市|驿站|快递柜|自提柜)$/u.test(String(value || '').normalize('NFKC').trim());
 const knownCarriers = new Set(['ZTO', 'YTO', 'STO', 'SF', 'YUNDA', 'JTSD', 'YZPY', 'EMS', 'JD', 'HTKY']);
-const carrierKey = value => {
-  if (genericCarrier(value)) return '';
-  const name = String(value || '').normalize('NFKC').toUpperCase().replace(/[\s._-]+/gu, '');
-  for (const [pattern, key] of [[/中通|^ZTO(?:EXPRESS)?$/, 'ZTO'], [/圆通|^YTO(?:EXPRESS)?$/, 'YTO'],
-    [/申通|^STO(?:EXPRESS)?$/, 'STO'], [/顺丰|^SF(?:EXPRESS)?$/, 'SF'], [/韵达|^YUNDA(?:EXPRESS)?$/, 'YUNDA'],
-    [/极兔|^JT(?:S?D)?(?:EXPRESS)?$/, 'JTSD'], [/邮政快递包裹|^YZPY$/, 'YZPY'], [/^EMS$/, 'EMS'],
-    [/邮政/, 'EMS'], [/京东|^JD(?:EXPRESS)?$/, 'JD'], [/百世|^HTKY(?:EXPRESS)?$/, 'HTKY']]) if (pattern.test(name)) return key;
-  return name;
-};
-
 const platformPackageKey = input => String(input?.platformPackageKey || input?.platformPackageId || input?.packageKey || input?.packageId || '').trim();
 const identifierSource = input => shortText(input?.identifierSource || input?.source || 'import', 80) || 'import';
 const pddSharedWaybill = 'pdd_shared_waybill';

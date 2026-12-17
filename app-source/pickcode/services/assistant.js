@@ -12,6 +12,7 @@ let initialized = false;
 let snapshotInFlight;
 let cachedSnapshot;
 let snapshotEpoch = 0;
+let snapshotBinding = -1;
 let bindingEpoch = 0;
 const onlineSyncs = new Map();
 let snapshotFramePending = false;
@@ -368,9 +369,18 @@ async function previewOnline(action, payload) {
 }
 
 function nativeBridge() { return typeof window !== 'undefined' && window.PickCodeNative; }
+function lockSnapshot(value) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  for (const key of Object.keys(value)) lockSnapshot(value[key]);
+}
+
 function rememberSnapshot(snapshot) {
   if (Array.isArray(snapshot?.codes) && Array.isArray(snapshot?.packages) && snapshot !== cachedSnapshot) {
+    // A same-revision reply may reuse this exact object. Forms edit their own copy.
+    if (nativeBridge() && Number.isSafeInteger(snapshot.localRevision) && snapshot.localRevision > 0) lockSnapshot(snapshot);
     cachedSnapshot = snapshot;
+    snapshotBinding = bindingEpoch;
     snapshotEpoch++;
   }
   return snapshot;
@@ -432,11 +442,25 @@ if (typeof window !== 'undefined') {
   });
 }
 
-function request(action, payload = {}) {
+function knownSnapshotRevision() {
+  const revision = cachedSnapshot?.localRevision;
+  return snapshotBinding === bindingEpoch && Number.isSafeInteger(revision) && revision > 0 ? revision : 0;
+}
+
+function request(action, payload = {}, unconditional = false) {
   const reading = ['snapshot', 'overview', 'onlineStatus'].includes(action);
   if (['bindOnline', 'unbindOnline'].includes(action)) { bindingEpoch++; onlineSyncs.clear(); }
   const epoch = snapshotEpoch, binding = bindingEpoch;
-  return requestTransport(action, payload).then(result => {
+  const revision = action === 'snapshot' && nativeBridge() && !unconditional ? knownSnapshotRevision() : 0;
+  return requestTransport(action, revision ? { ...payload, knownRevision: revision } : payload).then(result => {
+    if (action === 'snapshot' && result?.unchangedRevision !== undefined) {
+      if (revision && result.unchangedRevision === revision && binding === bindingEpoch && knownSnapshotRevision() === revision) {
+        return cachedSnapshot;
+      }
+      if (unconditional) throw new Error('未取得完整列表，请重试');
+      // Restart with the current binding and epoch. The old request cannot judge the new account's snapshot.
+      return request('snapshot', payload, true);
+    }
     const full = Array.isArray(result?.codes) && Array.isArray(result?.packages);
     const versioned = Number.isSafeInteger(result?.localRevision) && result.localRevision >= 0
       && Number.isSafeInteger(cachedSnapshot?.localRevision) && cachedSnapshot.localRevision >= 0;

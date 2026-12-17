@@ -77,7 +77,7 @@
       "source": "android/app/build.gradle",
       "target": "app-source/pickcode/android/app/build.gradle",
       "kind": "text",
-      "sha256": "d997aef32d6ab68799b60802876331d2c6894405f07764bb195174ff4bdb8cae"
+      "sha256": "f67a4a98c9154f1f46ffa79ca32d032218cfe937c98844d31130aba43da0fcdb"
     },
     {
       "source": "android/app/src/main/AndroidManifest.xml",
@@ -125,13 +125,19 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/AssistantStore.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/AssistantStore.java",
       "kind": "text",
-      "sha256": "5f83a48314a6762457603730ea16b92dd38289d1408968c5498304e476a064e2"
+      "sha256": "489863f9a45326331c13215fcf59d189c4ed6d1e2912096b77b1bc86a60297b6"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/BackendRoutes.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/BackendRoutes.java",
       "kind": "text",
       "sha256": "1919aec867cd2493c84ca672801ecd14cb729dd0562236d36d0f5cb7d5561cb1"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/BridgeReply.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/BridgeReply.java",
+      "kind": "text",
+      "sha256": "ed82783d13292c9e73d08b84e873b3919d753bb258c8a99ae0272ff4a476867d"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/CollectionJobWarnings.java",
@@ -143,7 +149,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/CoreEngine.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/CoreEngine.java",
       "kind": "text",
-      "sha256": "ecaf80095c7bb69722999ff93fc7fc71285f44fb52b77396518595beca9a0749"
+      "sha256": "f865723c7dfc6837a7d6562066b995b908277f131915dc5e6e575c6639ff05d6"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/DeepSeekClient.java",
@@ -155,7 +161,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/InteractionDiagnostics.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/InteractionDiagnostics.java",
       "kind": "text",
-      "sha256": "d991eb148206c70529eb751fa0fff944d58a1f24f8f32fde6875038515c16fce"
+      "sha256": "2f23262e815cd5e18995bd6605c0f0421ad47eaf917c8bf8897ad30de63406fe"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/LargeWidgetProvider.java",
@@ -173,7 +179,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/MainActivity.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/MainActivity.java",
       "kind": "text",
-      "sha256": "6e4fa93baae283a67807d724cf9e10c321a7357d4085f4022f354a54c46e3ae1"
+      "sha256": "fbc70e9b741d0ed53bfe1e0ae4bcab474be1d39b5fd25dae4cffc45bb4be1890"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineChangeSubscription.java",
@@ -197,13 +203,13 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
       "kind": "text",
-      "sha256": "4f09654e376445f7270af74cc69eb90f8e343af5014bebef127595b687a4b930"
+      "sha256": "3274e269601d42d0e0a41dcbcae05ee1fd1511ffb678916c49704917898ec463"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
       "kind": "text",
-      "sha256": "870e0f1ae3a8fe4c8b6fb13b7663013413b0e967aa3a34041bc408be47dda961"
+      "sha256": "f89d88599aa5ec11b7baaabab2df9fec64e1a149ee55e466c4f67534c8cac129"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncWindow.java",
@@ -695,7 +701,7 @@
       "source": "core/pickcode-core.js",
       "target": "app-source/pickcode/core/pickcode-core.js",
       "kind": "text",
-      "sha256": "986cb061e7455a807d4341fa7f059389bed7b572f05303fb32c1bac645b48b21"
+      "sha256": "f58d6139753c7318a6848cb1e56ea3aa185e8a4f58c71f05dd20acc1bf22878a"
     },
     {
       "source": "docs/android-install.md",
@@ -731,19 +737,19 @@
       "source": "manifest.json",
       "target": "app-source/pickcode/manifest.json",
       "kind": "text",
-      "sha256": "10f0a5f04b5bba39173edf08755c50f8ff4abc1252cb93318f15b1e6a6ada7ae"
+      "sha256": "cce620b36095277024c002c293be2be372e4441d319f2b4435cc363115924b16"
     },
     {
       "source": "package-lock.json",
       "target": "app-source/pickcode/package-lock.json",
       "kind": "text",
-      "sha256": "844f6df933fa6bae53c346add40499d9443f567e3d2ea121431d2b1d4eaac16d"
+      "sha256": "3316303122799afe8797ce2cbb63c9fecd329039d93602987f5951b6a0b65b8a"
     },
     {
       "source": "package.json",
       "target": "app-source/pickcode/package.json",
       "kind": "text",
-      "sha256": "44149370352195d75c7acd158529493e862b82024ec783f95b683a3bb844eff1"
+      "sha256": "946e5b28706c3b9819cf200c040bbb13b352c3beeb92f767d82001e808c1aa36"
     },
     {
       "source": "pages.json",
@@ -923,7 +929,7 @@
       "source": "server/src/logistics-rules.js",
       "target": "app-source/pickcode/server/src/logistics-rules.js",
       "kind": "text",
-      "sha256": "405875463fd34df27dac6b30fd523a632c2db73b5416be1e204c3ca151aca3a4"
+      "sha256": "091af8aa974c632a4ed07c8450e41cd2826b4a062cfbefd0dd54554dd9c14bf4"
     },
     {
       "source": "services/ai-service-view.js",
@@ -935,7 +941,7 @@
       "source": "services/assistant.js",
       "target": "app-source/pickcode/services/assistant.js",
       "kind": "text",
-      "sha256": "6d9aad8cece0cbc1c6585fdfe50c11fef4dea5588bb02d989c8058c7da6e2a55"
+      "sha256": "975bcc7f7169583b8d1db75f9939c8cd0f08adad97c38509fa18fe8d0794919a"
     },
     {
       "source": "services/item-patch.js",
@@ -3299,7 +3305,7 @@
       "source": "server/src/logistics-rules.js",
       "target": "src/logistics-rules.js",
       "kind": "text",
-      "sha256": "405875463fd34df27dac6b30fd523a632c2db73b5416be1e204c3ca151aca3a4"
+      "sha256": "091af8aa974c632a4ed07c8450e41cd2826b4a062cfbefd0dd54554dd9c14bf4"
     },
     {
       "source": "server/test/release-docs.test.mjs",

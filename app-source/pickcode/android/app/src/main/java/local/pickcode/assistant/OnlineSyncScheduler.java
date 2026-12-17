@@ -97,8 +97,9 @@ public final class OnlineSyncScheduler {
     }
     static boolean feedbackPending(JSONObject snapshot) {
         JSONObject feedback = snapshot == null ? null : snapshot.optJSONObject("matchingFeedback");
-        return OnlineSyncManager.matchingFeedbackEnabled(snapshot) && feedback != null
-                && (feedback.optInt("pendingCount") > 0 || feedback.optInt("pendingWithdrawalCount") > 0 || feedback.optInt("failedCount") > 0);
+        if (!OnlineSyncManager.matchingFeedbackEnabled(snapshot) || feedback == null) return false;
+        if (feedback.has("uploadPendingCount")) return feedback.optInt("uploadPendingCount") > 0;
+        return feedback.optInt("pendingCount") > 0 || feedback.optInt("pendingWithdrawalCount") > 0 || feedback.optInt("failedCount") > 0;
     }
     static boolean recognitionPending(JSONObject snapshot) {
         JSONObject online = snapshot == null ? null : snapshot.optJSONObject("online");

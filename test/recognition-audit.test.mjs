@@ -54,6 +54,23 @@ function fixture({ evidenceKey = 'e1', status = 'review', version = '3.2.2', fai
   };
   return { get, paths };
 }
+test('audit only retains known server recognition conflict reasons for failed requests', () => {
+  const event = { source: 'server', phase: 'request', kind: 'recognition', result: 'error', status: 409,
+    recognitionConflict: 'RECOGNITION_REPORT_UNKNOWN', count: 2 };
+  assert.deepEqual(safeInteraction({ ...event, message: 'discard' }), event);
+  for (const change of [{ recognitionConflict: 'private' }, { source: 'device' }, { status: 400 },
+    { kind: 'operations' }, { result: 'success' }, { phase: 'import' }, { recognitionConflict: undefined }]) {
+    assert.equal('recognitionConflict' in safeInteraction({ ...event, ...change }), false);
+  }
+});
+
+test('interaction error codes retain the core timeout and interruption allowlist and discard unknown text', () => {
+  for (const errorCode of ['core_timeout', 'core_interrupted', 'stage_failed']) {
+    assert.deepEqual(safeInteraction({ source: 'device', errorCode, message: 'private detail' }), { source: 'device', errorCode });
+  }
+  assert.deepEqual(safeInteraction({ source: 'device', errorCode: 'private timeout detail', message: 'private detail' }), { source: 'device' });
+});
+
 test('incremental audit reuses unchanged details and interaction cursor; changed evidence rechecks', async () => {
   const first = await runRecognitionAudit({ get: fixture().get, now: 1000 });
   assert.equal(first.report.complete, true); assert.equal(first.report.details.length, 1);
@@ -65,6 +82,27 @@ test('incremental audit reuses unchanged details and interaction cursor; changed
   assert.equal(next.report.interactions.events.length, 0); assert.equal(network.paths.some(path => path.includes('orders?')), false);
   const changed = await runRecognitionAudit({ get: fixture({ evidenceKey: 'e2' }).get, previous: next.cache, now: 3000 });
   assert.equal(changed.report.details.length, 1);
+});
+
+test('station feedback separates current failed candidates across pages from old errors on applied corrections', async () => {
+  const base = fixture();
+  const candidateRef = 'c'.repeat(24);
+  const failed = { status: 'failed', candidateRef, failureCategory: 'AI_INVALID_RESULT', analysisAttemptCount: 1 };
+  const get = async path => {
+    if (!path.includes('/station-feedback?')) return base.get(path);
+    return path.includes('before=0')
+      ? { items: [failed, { status: 'applied', candidateRef: 'a'.repeat(24), failureCategory: 'JSON_PARSE' }], nextCursor: '6' }
+      : { items: [failed, failed, { ...failed, candidateRef: 'b'.repeat(24), failureCategory: 'JSON_PARSE' },
+        { status: 'failed', candidateRef: '' }, { status: 'withdrawn' }], nextCursor: null };
+  };
+  const { report } = await runRecognitionAudit({ get, now: NOW, full: true });
+  assert.ok(report.complete);
+  const feedback = report.stationFeedback;
+  assert.equal(feedback.total, 7);
+  assert.deepEqual(feedback.statusCounts, { failed: 5, applied: 1, withdrawn: 1 });
+  assert.deepEqual(feedback.failureCounts, { AI_INVALID_RESULT: 3, JSON_PARSE: 2 });
+  assert.deepEqual(feedback.failedCandidates, { total: 2, categories: { AI_INVALID_RESULT: 1, JSON_PARSE: 1 }, unlinkedRows: 1 });
+  assert.equal(JSON.stringify(feedback).includes(candidateRef), false);
 });
 
 test('daily full audit reads silent recent orders again and keeps private arrival observations across runs', async () => {

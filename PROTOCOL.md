@@ -188,6 +188,9 @@ AI 复用后台默认渠道、全局启用、共享调用额度与冷却，从�
 
 ### 人工匹配与站点修正反馈
 
+设备按反馈 ID 和版本记录接收结果。`accepted` 或同版本快照中的正常收据证明已送达。后续 `failed` 表示后台分析失败，保留提示且不重发。
+未收到确认和明确 `rejected` 的条目仍可重试。新的更正或撤回使用更高版本。客户端本地 `uploadPendingCount` 仅统计可上传项，不计已接收的分析失败。
+
 `matching_feedback_v1` 表示支持设备 `GET/POST /v1/matching-feedback`。未声明能力的旧后台不接收此接口；客户端保留本地修正与待传反馈。无需为每次成功的手动匹配再次勾选上传；常用站点修正立即在本机生效，上传与AI处理异步进行。
 
 POST 请求为 `{items:[{id,revision,action,kind,shipmentId,stationName,otherStationName,targetStationId,subLocation,reason}]}`，每批1–20条。`id`为1–128位字母、数字、下划线或连字符，`revision`为正安全整数，`action`为`upsert/withdraw`；撤回只需`id/revision/action`。upsert的`kind`为`station_correction/manual_match`；前者必须指定已启用的`targetStationId`，后者必须指定授权范围内的内部`shipmentId`。两种反馈均允许空原站名；无原文或目标不明确时保存待核对记录，不能制造证据。站名最多120字，柜号最多60字，后台再次脱敏；不提交短信全文、取件码、手机号、运单号或姓名。`reason`只允许空值或`station_correction/manual_match/station_mismatch/missing_station/ambiguous_match/user_confirmed/other`固定短码。
@@ -366,9 +369,20 @@ App不再保存独立渠道选择，不采用列表第一项或本机旧密钥�
 
 管理员只读：`GET /v1/admin/recognition-tasks` 返回策略、分组、最近任务和日报；`GET /v1/admin/recognition-review?limit=100&after=0` 返回schemaVersion、serverVersion、generatedAt、workflow、当前未收samples、learning、aiReviews、rules版本与AI预算。limit为1到100、after为非负整数，nextCursor继续分页；不返回Cookie、设备/管理员token或AI密钥。GET不启动采集或AI。
 
-独立机器诊断：`/v1/diagnostics/` 使用持久、可撤销的 `Authorization: Bearer pcdiag_…` 凭据，不依赖管理员会话。只读白名单包括 `status`、`accounts`、`orders`、`orders/:id`、`recognition-tasks`、`recognition-review`；其他路径不可访问，写方法返回405。管理员通过 `/v1/admin/diagnostic-tokens` 创建/列出，`DELETE /v1/admin/diagnostic-tokens/:id` 撤销。完整凭据仅创建时返回，最多10个有效凭据，仅摘要入库。订单查询分页、时间证据字段与错误码见 [diagnostic-api.md](docs/diagnostic-api.md)。
+独立机器诊断接口 `/v1/diagnostics/` 使用持久、可撤销的 `Authorization: Bearer pcdiag_…` 凭据，不依赖管理员会话。
+只读白名单包括 `status`、`accounts`、`orders`、`orders/:id`、`recognition-tasks`、`recognition-review`、`station-feedback` 和 `interactions`。
+其他路径不可访问，写方法返回 405。管理员通过 `/v1/admin/diagnostic-tokens` 创建或列出凭据，通过 `DELETE /v1/admin/diagnostic-tokens/:id` 撤销。
+完整凭据仅创建时返回，最多 10 个有效凭据，仅摘要入库。订单查询分页、时间证据字段与错误码见 [diagnostic-api.md](docs/diagnostic-api.md)。
 
 后台每日03:00巡检独立于AI开关；AI建议和自动应用继续服从原配置与预算。时间与匹配建议固定格式见 `docs/recognition-workflow.md`，原文校验失败不得应用。规则已保存不代表问题已解决。
+
+## 手机核心执行诊断
+
+设备经 `POST /v1/device/diagnostics` 上报，诊断凭据经 `GET /v1/diagnostics/interactions` 读取。
+快照同时声明 `interaction_diagnostics_v1`、`interaction_diagnostics_v2` 和 `interaction_core_failures_v1` 时，
+设备可在 `errorCode` 中区分 `core_timeout` 和 `core_interrupted`。只支持原 v2 的后台仍收到 `stage_failed`，
+只支持 v1 时不发送扩展字段。设备按上传时的快照能力转换副本，确认前保留本地失败摘要。
+分类仅依据核心指令检查的结果，含义及保留范围见[交互诊断](docs/diagnostic-api.md)。
 
 ## 3.1.32 连续物流任务（兼容新增）
 

@@ -79,6 +79,34 @@ test('historical first sightings can seed only later targets with a pre-arrival 
   assert.equal(Object.hasOwn(second, 'predictions'), false);
 });
 
+test('two orders sharing one verified delivery contribute only one outcome and one training row', () => {
+  const observations = {};
+  const observe = (id, account, waybill, shift, arrival = 0) => {
+    const detail = fixture(id, { shipAt: now - hour + shift, arrivesAt: arrival, detail: { waybillNo: waybill } });
+    detail.order.accountId = account;
+    observeParcelEta(observations, detail, arrival ? now + 3 * hour : now);
+  };
+  for (const arrival of [0, now + hour]) {
+    observe('one', 'private account', 'private waybill', 0, arrival);
+    observe('two', 'private account', 'private waybill', 1000, arrival);
+    observe('other-account', 'other', 'private waybill', 0, arrival);
+    observe('other-waybill', 'private account', 'different', 0, arrival);
+    observe('unidentified', 'private account', '', 0, arrival);
+    observe('later', 'private account', 'private waybill', 0, arrival && arrival + hour);
+  }
+  const summary = summarizeParcelEta(observations, now + 3 * hour);
+  assert.equal(summary.captured.arrived, 6);
+  assert.equal(summary.eligibleCount, 5);
+  assert.equal(summary.excluded.shared_delivery, 1);
+  assert.doesNotMatch(JSON.stringify(observations), /private|different/);
+  const next = fixture('next', { shipAt: now + 3 * hour });
+  observeParcelEta(observations, next, now + 4 * hour);
+  observeParcelEta(observations, fixture('next', { shipAt: now + 3 * hour, arrivesAt: now + 6 * hour }), now + 7 * hour);
+  assert.equal(summarizeParcelEta(observations, now + 7 * hour).overall.sampleCount, 1);
+  delete observations[rows(observations).find(row => row.arrivalAt === now + 2 * hour).id];
+  assert.equal(summarizeParcelEta(observations, now + 7 * hour).overall.sampleCount, 0);
+});
+
 test('future time, fallback locker creation, unknown precision and missing cycle are not valid features or labels', () => {
   const observations = {};
   for (const [ref, options] of [

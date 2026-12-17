@@ -50,13 +50,48 @@ export const builtinPickupCompletionRules = Object.freeze([
   { id: 'builtin-taobao-pickup-point-exit-v1', version: 1, kind: 'user_collected', keywords: [], enabled: true, origin: 'builtin' },
 ]);
 
-function providerCollection(event) {
+function pddCounterevidence(event) {
+  return globalThis.PickCodeLogistics.pickupCycleReset(event?.description)
+    || /(?:没(?:有)?|未)(?:取|领取)|误投|冒领|错取/u.test(compact(event?.description));
+}
+
+function latestShopEntry(events, startedAt, now) {
+  const logistics = globalThis.PickCodeLogistics;
+  let entry;
+  for (const other of events) {
+    if (other?.provider !== 'pdd' || other.providerStatus !== 'IN_CABINET') continue;
+    if (logistics.eventTimeIssue(other, now)) return null;
+    if (!entry || other.time > entry.time) entry = other;
+  }
+  if (!entry || entry.time <= startedAt || !logistics.pddShopEntry(entry)) return null;
+  const conflict = events.some(other =>
+    other?.provider === 'pdd' && other.providerStatus === 'IN_CABINET' && other.time === entry.time && other.description !== entry.description
+    || (!validTime(other?.time) || other.time >= entry.time) && pddCounterevidence(other));
+  return conflict ? null : entry;
+}
+
+function pairedShopExit(event, entry) {
+  if (!entry || entry.time >= event.time) return false;
+  const match = /^您的快件已取走【(中[\p{Script=Han}A-Za-z0-9 -]{1,79}店)\(电话:[0-9* -]{5,24}\)】(,如有疑问.*|)$/u
+    .exec(event.description.normalize('NFKC'));
+  if (!match || /取|签收|收到|失败|未成功|未完成|异常|有误|作废/u.test(match[2])) return false;
+  if (globalThis.PickCodeLogistics.pddShopEntry(entry) !== match[1]) return false;
+  // Only the same contact footer from the paired entry may follow the exit. Extra corrections block it.
+  return !match[2] || entry.description.normalize('NFKC').endsWith(match[2]);
+}
+
+function providerCollection(event, getShopEntry) {
   const ruleId = event?.provider === 'pdd' && event.providerStatus === 'OUT_CABINET' && event.providerStatusTag === '已取件'
     && event.providerSubStatus === 'OUT_CABINET_501' ? 'builtin-pdd-out-cabinet-v1'
     : event?.provider === 'taobao' && event.providerStatus === 'doing' && event.providerStatusTag === '已签收'
       && event.providerStatusText === '包裹已从代收点取出' ? 'builtin-taobao-pickup-point-exit-v1' : '';
   if (!ruleId) return '';
-  const narrative = completionNarrative(event.description), text = compact(narrative).replace(/代收点/gu, '');
+  const narrative = completionNarrative(event.description);
+  // Keep a shop starting with 中 separate from the verb. 取走中 without a shop boundary remains incomplete.
+  if (event.provider === 'pdd' && pddCounterevidence(event)) return '';
+  const shopExit = event.provider === 'pdd' && narrative.startsWith('您的快件已取走【中');
+  if (shopExit && !pairedShopExit(event, getShopEntry())) return '';
+  const text = compact(shopExit ? narrative.replace('取走【', '取走|【') : narrative).replace(/代收点/gu, '');
   // The location label is compatible with a confirmed exit; explicit failure/correction still wins.
   return !parcelNotReceived(narrative) && !uncertainty.test(narrative) && !uncertainty.test(text) && !forbidden.test(text) && !incomplete.test(text)
     && !nonParcel.test(text) && !instruction.test(text) ? ruleId : '';
@@ -84,21 +119,28 @@ export function completionConflict(description) {
 
 export function detectPickupCompletion(shipment, { rules = [], now = Date.now() } = {}) {
   const events = Array.isArray(shipment?.logisticsEvents) ? shipment.logisticsEvents : [];
+  const cycle = shipment?.pickupCycle;
+  const startedAt = cycle?.evidenceKey && cycle.evidenceKey !== 'initial' ? cycle.startedAt || 0 : 0;
+  let shopEntry;
+  const getShopEntry = () => shopEntry === undefined ? (shopEntry = latestShopEntry(events, startedAt, now)) : shopEntry;
+  const providers = new Map(events.map(event => [event, providerCollection(event, getShopEntry)]));
   const candidates = events.filter(event => validTime(event?.time) && event.time <= now
-    && globalThis.PickCodeLogistics.eventTimeIssue(event, now) !== 'timeConflict' && (providerCollection(event) || completionKind(event.description)))
+    && globalThis.PickCodeLogistics.eventTimeIssue(event, now) !== 'timeConflict' && (providers.get(event) || completionKind(event.description)))
     .sort((a, b) => b.time - a.time);
   for (const event of candidates) {
     if (validTime(shipment.arrivalAt) && shipment.arrivalAt >= event.time) continue;
     if (events.some(other => other?.time === event.time && other.description === event.description
       && (!other.provider || !event.provider || other.provider === event.provider)
       && globalThis.PickCodeLogistics.eventTimeIssue(other, now) === 'timeConflict')) continue;
-    const structured = providerCollection(event);
+    const structured = providers.get(event);
+    if (structured === 'builtin-pdd-out-cabinet-v1' && event.time <= startedAt) continue;
     if (events.some(other => {
       // A historical display status cannot retract the identical previously verified Taobao pickup fact.
       if (structured === 'builtin-taobao-pickup-point-exit-v1' && other?.provider === 'taobao' && other.providerStatus === 'done'
         && ['time', 'description', 'providerStatusTag', 'providerStatusText'].every(key => other[key] === event[key])
         && (other.location || '') === (event.location || '') && (other.providerSubStatus || '') === (event.providerSubStatus || '')) return false;
-      return !providerCollection(other) && (other?.provider === 'pdd' && other.providerStatus === 'IN_CABINET' || completionConflict(other?.description))
+      const reset = structured === 'builtin-pdd-out-cabinet-v1' && pddCounterevidence(other);
+      return !providers.get(other) && (reset || other?.provider === 'pdd' && other.providerStatus === 'IN_CABINET' || completionConflict(other?.description))
         && (!validTime(other.time) || other.time >= event.time);
     })) continue;
     const kind = structured ? 'user_collected' : completionKind(event.description);

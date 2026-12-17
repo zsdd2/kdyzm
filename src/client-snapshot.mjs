@@ -50,12 +50,19 @@ function metadataOf(snapshot) {
 }
 
 const beijingDay = time => Math.floor((time + 8 * 3600000) / 86400000);
+const MAX_DEVICES = 16, MAX_METADATA_BYTES = 128 * 1024;
 
 // Check the raw rows before the response budget can hide future events.
 export function createSnapshotReader(store, extras) {
   const changes = store.db.prepare('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version');
   const projections = new SnapshotProjection();
-  let previous;
+  const recent = new Map();
+  let generation;
+  const invalidate = (local, external) => {
+    if (generation?.local === local && generation.external === external) return;
+    recent.clear();
+    generation = { local, external };
+  };
   return (current, requested, compact, known = '') => {
     const filter = requested.length ? requested : undefined;
     const additional = extras(current, filter);
@@ -64,11 +71,16 @@ export function createSnapshotReader(store, extras) {
     const eligible = compact && !filter && !store.db.isTransaction;
     const stamp = eligible && changes.get();
     const scope = eligible && [current.id, current.accountIds, current.legacyAccountIds, current.familyIds, beijingDay(now)];
-    const key = eligible && JSON.stringify([scope, bytes, stamp.external, additional.stationRulesVersion, additional.serverLogisticsRulesVersion]);
-    if (key && previous?.key === key && previous.local === stamp.local && known === previous.metadata.dataVersion && now >= previous.at) {
-      return { ...previous.metadata, ...additional, serverLogisticsRules: [] };
+    const key = eligible && JSON.stringify([scope, bytes, Object.keys(additional), additional.stationRulesVersion, additional.serverLogisticsRulesVersion]);
+    if (eligible) {
+      invalidate(stamp.local, stamp.external);
+      const previous = recent.get(current.id);
+      recent.delete(current.id);
+      if (previous?.key === key && known === previous.version && now >= previous.at) {
+        recent.set(current.id, previous);
+        return { ...JSON.parse(previous.metadata), ...additional, serverLogisticsRules: [] };
+      }
     }
-    if (eligible) previous = undefined;
     let stable = eligible;
     const startProjection = (rows, context) => {
       stable = !rows.some(row => row.arrivalAt > now || row.shippedAt > now || row.logisticsCheckedAt > now
@@ -81,7 +93,17 @@ export function createSnapshotReader(store, extras) {
     if (!compact) return snapshot;
     const result = clientSnapshot(snapshot, known);
     // Retention can write on the same connection before reading the orders. Keep the pre-read stamp for other connections.
-    if (stable) previous = { key, local: changes.get().local, at: now, metadata: metadataOf(result) };
+    if (stable) {
+      invalidate(changes.get().local, stamp.external);
+      const metadata = metadataOf(result);
+      // Preserve field order for ETags but always supply fresh jobs, rules and receipts on the next read.
+      for (const field of Object.keys(additional)) metadata[field] = null;
+      const encoded = Buffer.from(JSON.stringify(metadata));
+      if (encoded.length <= MAX_METADATA_BYTES) {
+        recent.set(current.id, { key, at: now, version: result.dataVersion, metadata: encoded });
+        if (recent.size > MAX_DEVICES) recent.delete(recent.keys().next().value);
+      }
+    }
     return result;
   };
 }

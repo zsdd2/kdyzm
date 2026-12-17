@@ -45,14 +45,27 @@ public final class OnlineSyncManager {
     private long connectionCheckedAt;
     private volatile long sessionGeneration;
     private final Object syncRequests = new Object();
-    private FutureTask<String> passiveSync;
+    private FutureTask<JSONObject> passiveSync;
     private PullIntent passiveIntent;
     private long passiveSyncGeneration;
     private interface CollectionCheck { boolean allowed(); }
     private static final class PullIntent {
         volatile boolean foreground;
-        boolean closed;
+        boolean closed, shared;
+        private String sharedJson;
         PullIntent(boolean foreground) { this.foreground = foreground; }
+        JSONObject takeResult(JSONObject result) throws Exception {
+            if (!shared) return result;
+            // Freeze the reply before any caller can mutate it. Only the first caller owns the original.
+            synchronized (this) {
+                if (sharedJson == null) {
+                    sharedJson = result.toString();
+                    if (sharedJson == null) throw invalidResponse();
+                    return result;
+                }
+            }
+            return new JSONObject(sharedJson);
+        }
     }
     private boolean stationUploadRunning;
     private boolean matchingFeedbackUploadRunning;
@@ -249,14 +262,14 @@ public final class OnlineSyncManager {
         String preferred = selected[0], fallback = selected.length > 1 ? primary : null;
         return new OnlineClient(preferred, token, BuildConfig.DEBUG, fallback, () -> routes.failed(preferred), 10_000, 15_000);
     }
-    private void scheduleDiagnosticsUpload(JSONObject snapshot, String expectedSession) {
+    private void scheduleDiagnosticsUpload(JSONObject online, String expectedSession) {
         try {
-            JSONObject online = snapshot == null ? null : snapshot.optJSONObject("online");
             if (!hasCapability(online, InteractionDiagnostics.CAPABILITY)) return;
             String base = metadata.getString("baseUrl", "");
             String token = secrets.read();
             diagnostics.scheduleUpload(expectedSession, base, token, BuildConfig.DEBUG,
-                    hasCapability(online, InteractionDiagnostics.CORRELATION_CAPABILITY));
+                    hasCapability(online, InteractionDiagnostics.CORRELATION_CAPABILITY),
+                    hasCapability(online, InteractionDiagnostics.CORE_FAILURE_CAPABILITY));
         } catch (Exception ignored) {
             // Diagnostics are best effort and never change the originating operation.
         }
@@ -348,36 +361,46 @@ public final class OnlineSyncManager {
             return intent.foreground;
         }
     }
-    private synchronized String pullOnce(long generation, PullIntent intent) throws Exception {
-        if (generation != sessionGeneration) return store.snapshot().toString();
+    private synchronized JSONObject pullOnce(long generation, PullIntent intent) throws Exception {
+        if (generation != sessionGeneration) return store.snapshot();
         if (!intent.foreground && canReusePull(store.committedOnline(), System.currentTimeMillis(), false)) {
             JSONObject saved = store.displaySnapshot();
-            if (!OnlineSyncScheduler.hasUploads(saved) && !collectionAllowed(intent)) return saved.toString();
+            if (!OnlineSyncScheduler.hasUploads(saved) && !collectionAllowed(intent)) return saved;
         }
-        return synchronize(false, null, () -> collectionAllowed(intent), "passive").toString();
+        return synchronize(false, null, () -> collectionAllowed(intent), "passive");
     }
     private JSONObject syncPassive(boolean allowCollection) throws Exception {
-        FutureTask<String> request;
+        FutureTask<JSONObject> request;
+        PullIntent intent;
         synchronized (syncRequests) {
             long generation = sessionGeneration;
             if (passiveSync == null || passiveSync.isDone() || passiveSyncGeneration != generation || allowCollection && passiveIntent.closed) {
                 passiveSyncGeneration = generation;
-                PullIntent intent = new PullIntent(allowCollection);
+                intent = new PullIntent(allowCollection);
                 passiveIntent = intent;
                 passiveSync = new FutureTask<>(() -> pullOnce(generation, intent));
-            } else if (allowCollection) passiveIntent.foreground = true;
+            } else {
+                intent = passiveIntent;
+                intent.shared = true;
+                if (allowCollection) intent.foreground = true;
+            }
             request = passiveSync;
         }
         request.run();
-        try { return new JSONObject(request.get()); }
+        JSONObject result;
+        try { result = request.get(); }
         catch (ExecutionException failure) {
             Throwable cause = failure.getCause();
             if (cause instanceof Exception) throw (Exception) cause;
             if (cause instanceof Error) throw (Error) cause;
             throw failure;
         } finally {
-            synchronized (syncRequests) { if (request.isDone() && passiveSync == request) passiveSync = null; }
+            // Finish admitting callers under the same lock before deciding whether this reply needs a copy.
+            synchronized (syncRequests) {
+                if (request.isDone() && passiveSync == request) { passiveSync = null; passiveIntent = null; }
+            }
         }
+        return intent.takeResult(result);
     }
     synchronized JSONObject syncStationEnhancement(String session) throws Exception {
         JSONObject snapshot = store.displaySnapshot();
@@ -425,7 +448,7 @@ public final class OnlineSyncManager {
         try {
             JSONObject imported = store.dispatch("importShipmentDetails", result.put("id", id).put("bindingKey", target.getString("bindingKey")));
             diagnostics.recordShipmentDetail(diagnosticsSession, "success", 0, android.os.SystemClock.elapsedRealtime() - detailImportStartedAt, "import");
-            scheduleDiagnosticsUpload(store.snapshot(), diagnosticsSession);
+            scheduleDiagnosticsUpload(store.committedOnline(), diagnosticsSession);
             return imported;
         } catch (Exception failure) {
             diagnostics.recordShipmentDetail(diagnosticsSession, "error", 0, android.os.SystemClock.elapsedRealtime() - detailImportStartedAt, "import");
@@ -434,7 +457,7 @@ public final class OnlineSyncManager {
     }
     public synchronized JSONObject proposeStation(JSONObject payload) throws Exception {
         if (!secrets.configured()) throw new OnlineClient.Failure("not_bound", "请先绑定线上服务，再提交站点关系");
-        if (!hasCapability(store.snapshot().optJSONObject("online"), "station_aliases_v1"))
+        if (!hasCapability(store.committedOnline(), "station_aliases_v1"))
             throw new OnlineClient.Failure("feature_unavailable", "请先升级后台并同步，再提交站点关系");
         JSONObject request = new JSONObject().put("stationName", boundedText(payload, "stationName", 120, true))
                 .put("otherStationName", boundedText(payload, "otherStationName", 120, true));
@@ -472,7 +495,7 @@ public final class OnlineSyncManager {
         } finally {
             if (completed) {
                 operation.finish();
-                scheduleDiagnosticsUpload(result, operation.session);
+                scheduleDiagnosticsUpload(result == null ? null : result.optJSONObject("online"), operation.session);
             }
         }
     }
@@ -991,7 +1014,7 @@ public final class OnlineSyncManager {
     }
     private void scheduleRecognitionIssues() {
         try {
-            if (recognitionUploadRunning || !secrets.configured() || !recognitionEnabled(store.snapshot())) return;
+            if (recognitionUploadRunning || !secrets.configured() || !recognitionEnabled(store.committedUploadState())) return;
             final long generation = sessionGeneration;
             final String base = metadata.getString("baseUrl", ""), device = metadata.getString("deviceId", ""), token = secrets.read();
             final String lan = metadata.getString("lanBaseUrl", ""), identity = metadata.getString("serviceId", "");
@@ -1001,7 +1024,7 @@ public final class OnlineSyncManager {
     }
     private boolean sameRecognitionSession(long generation, String base, String device, String token) throws Exception {
         return generation == sessionGeneration && secrets.configured() && base.equals(metadata.getString("baseUrl", ""))
-                && device.equals(metadata.getString("deviceId", "")) && token.equals(secrets.read()) && recognitionEnabled(store.snapshot());
+                && device.equals(metadata.getString("deviceId", "")) && token.equals(secrets.read()) && recognitionEnabled(store.committedUploadState());
     }
     private void uploadRecognitionIssues(long generation, String base, String device, String token, String lan, String identity) {
         try {
@@ -1102,7 +1125,7 @@ public final class OnlineSyncManager {
     }
     private void scheduleMatchingFeedback() {
         try {
-            if (matchingFeedbackUploadRunning || !secrets.configured() || !matchingFeedbackEnabled(store.snapshot())) return;
+            if (matchingFeedbackUploadRunning || !secrets.configured() || !matchingFeedbackEnabled(store.committedUploadState())) return;
             final long generation = sessionGeneration;
             final String base = metadata.getString("baseUrl", ""), device = metadata.getString("deviceId", ""), token = secrets.read();
             final String lan = metadata.getString("lanBaseUrl", ""), identity = metadata.getString("serviceId", "");
@@ -1112,7 +1135,7 @@ public final class OnlineSyncManager {
     }
     private boolean sameMatchingSession(long generation, String base, String device, String token) throws Exception {
         return generation == sessionGeneration && secrets.configured() && base.equals(metadata.getString("baseUrl", ""))
-                && device.equals(metadata.getString("deviceId", "")) && token.equals(secrets.read()) && matchingFeedbackEnabled(store.snapshot());
+                && device.equals(metadata.getString("deviceId", "")) && token.equals(secrets.read()) && matchingFeedbackEnabled(store.committedUploadState());
     }
     private void uploadMatchingFeedback(long generation, String base, String device, String token, String lan, String identity) {
         try {
@@ -1222,7 +1245,7 @@ public final class OnlineSyncManager {
     }
     private void scheduleStationCandidates() {
         try {
-            if (stationUploadRunning || !secrets.configured() || !stationCandidatesEnabled(store.snapshot())) return;
+            if (stationUploadRunning || !secrets.configured() || !stationCandidatesEnabled(store.committedUploadState())) return;
             final long generation = sessionGeneration;
             final String baseUrl = metadata.getString("baseUrl", ""), deviceId = metadata.getString("deviceId", "");
             stationUploadRunning = true;
@@ -1231,7 +1254,7 @@ public final class OnlineSyncManager {
     }
     private boolean sameStationSession(long generation, String baseUrl, String deviceId) throws Exception {
         return generation == sessionGeneration && secrets.configured() && baseUrl.equals(metadata.getString("baseUrl", ""))
-                && deviceId.equals(metadata.getString("deviceId", "")) && stationCandidatesEnabled(store.snapshot());
+                && deviceId.equals(metadata.getString("deviceId", "")) && stationCandidatesEnabled(store.committedUploadState());
     }
     private void uploadStationCandidates(long generation, String baseUrl, String deviceId) {
         try {

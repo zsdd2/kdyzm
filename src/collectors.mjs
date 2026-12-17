@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { normalizeProductImageUrl } from './product-image.mjs';
 import { discoverPddSplit, fetchPddSplitTrack, fetchPddSplitCabinet, pddOrderMatches, pddWaybillMatches } from './pdd-split.mjs';
 import { normalizeTaobaoPickupCode } from './taobao-pickup-code.mjs';
+import { carrierKey } from './shipment-carrier.mjs';
 import { activeKnownOrders, activeKnownParcels, isActiveKnownOrder, anchorTaobaoEventTimes, corroborateTaobaoEventTimes, doorstepEvidence, eventStatus, homeDeliveryCompleted, logisticsEventTimeIssue, logisticsTimestamp, logisticsTimePrecision, normalizeLogisticsEvents, orderTimePrecision, pddShippingEvents, pickupCycleReset, pickupEvidence, taobaoDetailDateEvidence, taobaoStageEvents, taobaoTimeAnchorCandidate, taobaoTransitEvents } from './collector-enrichment.mjs';
 import { jdShipmentStatus } from './shipment-lifecycle.mjs';
 import { detailCandidates, pddShippingAlert } from './collector-dispatch.mjs';
@@ -26,8 +27,16 @@ function productImage(items, fields) {
   }
   return '';
 }
-function activeParcel(order, waybillNo) {
-  const previous = order?.shipments?.find(parcel => asText(parcel.waybillNo) === asText(waybillNo));
+function taobaoMatch(parcels, waybill, carrier) {
+  const same = parcels.filter(item => asText(item.waybillNo) === asText(waybill));
+  const key = carrierKey(carrier);
+  const exact = key ? same.filter(item => carrierKey(item.carrier) === key) : [];
+  if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+  if (same.length === 1 && (!key || !carrierKey(same[0].carrier))) return same[0];
+}
+function activeParcel(order, waybillNo, taobaoCarrier) {
+  const previous = taobaoCarrier !== undefined ? taobaoMatch(order?.shipments || [], waybillNo, taobaoCarrier)
+    : order?.shipments?.find(parcel => asText(parcel.waybillNo) === asText(waybillNo));
   return !previous || activeKnownParcels(order).includes(previous);
 }
 
@@ -199,15 +208,36 @@ function taobaoOrderKind({ tradeStatus, orderStatus }) {
   return 'skip';
 }
 
+function taobaoProvider(row) {
+  return asText(row?.cpName || CARRIERS[row?.cpCode] || row?.logisticCompany?.name);
+}
+function taobaoDescriptors(fields, baseNo) {
+  const groups = new Map();
+  for (const item of Array.isArray(fields.multiPackages?.packages) ? fields.multiPackages.packages : []) {
+    const mailNo = asText(item?.mailNo).trim();
+    if (!mailNo) continue;
+    if (!groups.has(mailNo)) groups.set(mailNo, new Map());
+    groups.get(mailNo).set(carrierKey(taobaoProvider(item) || taobaoProvider(item.fields)), { ...item, mailNo });
+  }
+  if (baseNo && !groups.has(baseNo)) groups.set(baseNo, new Map([['', { mailNo: baseNo }]]));
+  return [...groups.values()].flatMap(group => {
+    if (group.size > 1) group.delete('');
+    return [...group].map(([provider, parcel]) => ({ ...parcel, provider, ambiguousNumber: group.size > 1 }));
+  });
+}
+
 export function taobaoParcels(fields, platformOrderId, fallbackCode = '', rules, checkedAt = Date.now()) {
-  const packages = Array.isArray(fields.multiPackages?.packages) ? fields.multiPackages.packages : [];
   const baseNo = asText(fields.mailNo || fields.logisticCompany?.mailNo).trim();
-  const sources = [...new Map(packages.filter(p => asText(p?.mailNo).trim()).map(p => [asText(p.mailNo).trim(), { ...p, mailNo: asText(p.mailNo).trim() }])).values()];
-  if (baseNo && !sources.some(parcel => parcel.mailNo === baseNo)) sources.push({ mailNo: baseNo });
+  const sources = taobaoDescriptors(fields, baseNo);
   return sources.map(parcel => {
     // A parent-level code is unsafe to copy onto every split shipment.
     const detail = parcel.fields || (parcel.multiStage ? parcel : null);
-    const matches = value => [value?.mailNo, value?.logisticCompany?.mailNo].every(no => !asText(no).trim() || asText(no).trim() === parcel.mailNo);
+    const matches = value => {
+      const key = carrierKey(taobaoProvider(value));
+      if (key && parcel.provider && key !== parcel.provider) return false;
+      if (value === fields && parcel.ambiguousNumber && !key) return false;
+      return [value?.mailNo, value?.logisticCompany?.mailNo].every(no => !asText(no).trim() || asText(no).trim() === parcel.mailNo);
+    };
     const specific = detail && matches(detail) ? detail : null;
     const selected = specific || ((!baseNo && sources.length === 1 || parcel.mailNo === baseNo) && matches(fields) ? fields : {});
     const allStages = Array.isArray(selected.multiStage) ? selected.multiStage.filter(stage => stage && typeof stage === 'object') : [];
@@ -241,7 +271,7 @@ export function taobaoParcels(fields, platformOrderId, fallbackCode = '', rules,
     const latestSigned = homeDeliveryCompleted(latest) || (!latestTransitTitle && /^(?:签收|已签收|签收成功)$/.test(latestTitle)) || (!latestTransitTitle && latestBodySigned);
     const status = latestAtPickupPoint ? 'arrived' : latestSigned ? 'signed' : latestTransit ? 'transit' : arrived ? 'arrived' : 'unknown';
     const { events: logisticsEvents, truncated: logisticsTruncated } = taobaoStageEvents(allStages, timestamp, stageText, rules, checkedAt);
-    const carrier = asText(parcel.cpName || CARRIERS[parcel.cpCode] || selected.logisticCompany?.name || parcel.cpCode);
+    const carrier = taobaoProvider(parcel) || taobaoProvider(selected) || asText(parcel.cpCode);
     const pickup = pickupEvidence(stages.filter(stage => stage && !/^送至/.test(asText(stage.title))).map(stage => {
       const rawTime = stage.time || stage.date || stage.occurTime || stage.subtitle;
       const description = `${stage.title || ''}：${stageText(stage)}`;
@@ -300,20 +330,23 @@ async function collectTaobao(cookie, { fetchImpl, now, maxPages, knownOrders = [
       const fields = extractSsrFields(result.text);
       if (!fields) warnings.push('部分订单暂无可解析物流，订单仍保留');
       const parcels = taobaoParcels(fields || {}, platformOrderId, pickupCodes[platformOrderId], rules, checkedAt)
-        .filter(parcel => activeParcel(known.get(platformOrderId), parcel.waybillNo));
+        .filter(parcel => activeParcel(known.get(platformOrderId), parcel.waybillNo, parcel.carrier));
       // The official package switch supplies these selectors; fetch only siblings without their own detail.
       for (const parcel of parcels.filter(item => item.logisticsState === 'unavailable')) {
-        const selector = fields?.multiPackages?.packages?.find(item => asText(item?.mailNo).trim() === parcel.waybillNo);
+        const selectors = fields?.multiPackages?.packages?.filter(item => asText(item?.mailNo).trim() === parcel.waybillNo);
+        const selector = selectors?.length === 1 ? selectors[0] : selectors?.find(item =>
+          carrierKey(taobaoProvider(item)) === carrierKey(parcel.carrier) && (item.cpCode || item.orderCode));
         if (!selector || !asText(selector.cpCode || selector.orderCode)) continue;
         try {
           const query = new URLSearchParams({ 'x-ssr': 'true', bizOrderId: platformOrderId, mailNo: parcel.waybillNo });
           for (const key of ['cpCode', 'orderCode']) if (asText(selector[key])) query.set(key, asText(selector[key]));
           const detail = await platformRequest(`https://pages-g.m.taobao.com/wow/z/app/mtb/logisticsV2/h5-detail?${query}`, session.cookie, { fetchImpl });
           const selectedFields = extractSsrFields(detail.text);
-          const selectedParcel = taobaoParcels(selectedFields || {}, platformOrderId, '', rules, checkedAt)
-            .find(item => item.waybillNo === parcel.waybillNo && item.logisticsState !== 'unavailable');
-          if (selectedParcel) Object.assign(parcel, selectedParcel);
-          else parcel.logisticsError = '平台未返回该分包的独立物流';
+          const selected = taobaoParcels(selectedFields || {}, platformOrderId, '', rules, checkedAt);
+          const selectedParcel = taobaoMatch(selected, parcel.waybillNo, parcel.carrier);
+          if (selectedParcel && selectedParcel.logisticsState !== 'unavailable') {
+            Object.assign(parcel, selectedParcel, { carrier: selectedParcel.carrier || parcel.carrier });
+          } else parcel.logisticsError = '平台未返回该分包的独立物流';
         } catch (error) {
           if (mustStopLogistics(error, durableLogistics)) {
             const ready = parcels.filter(item => item.logisticsState === 'ok').map(item => ({ ...structuredClone(item), logisticsCheckedAt: checkedAt, logisticsUpdatedAt: checkedAt }));
@@ -413,15 +446,15 @@ async function collectTaobao(cookie, { fetchImpl, now, maxPages, knownOrders = [
       const data = json(response.text);
       if (!Array.isArray(data.address)) throw new CollectorError('UPSTREAM_FORMAT', '淘宝物流轨迹字段已变化');
       // The fallback returns one expressId. Never fan its track out across a split order.
-      let parcel = parcels.find(item => item.waybillNo === asText(data.expressId));
-      if (!parcels.length && asText(data.expressId) && activeParcel(known.get(platformOrderId), data.expressId)) {
+      let parcel = taobaoMatch(parcels, data.expressId, data.expressName);
+      if (!parcels.length && asText(data.expressId) && activeParcel(known.get(platformOrderId), data.expressId, asText(data.expressName))) {
         parcel = { platformOrderId, waybillNo: asText(data.expressId), carrier: asText(data.expressName), status: 'unknown', logisticsEvents: [],
           logisticsState: 'empty', logisticsCheckedAt: checkedAt, logisticsDetailCheckedAt: checkedAt };
         parcels.push(parcel);
       }
       if (parcel) {
         const transit = taobaoTransitEvents(data, timestamp, rules, checkedAt);
-        fullTracks.set(parcel.waybillNo, transit.events);
+        fullTracks.set(parcel, transit.events);
         const metadata = [orders.find(order => order.platformOrderId === platformOrderId), orderUpdates.find(order => order.platformOrderId === platformOrderId), known.get(platformOrderId)]
           .find(order => order?.orderDateOrigin === 'detail' && order.orderDate > 0);
         const notBefore = metadata?.orderDate || 0;
@@ -482,11 +515,13 @@ async function collectTaobao(cookie, { fetchImpl, now, maxPages, knownOrders = [
     const anchor = detailOrder() || [orders.find(order => order.platformOrderId === platformOrderId),
       orderUpdates.find(order => order.platformOrderId === platformOrderId), known.get(platformOrderId)].find(order => order?.orderDate > 0);
     for (const parcel of parcels) {
-      const previous = knownParcels(platformOrderId).find(item => item.waybillNo === parcel.waybillNo);
+      const previous = taobaoMatch(knownParcels(platformOrderId), parcel.waybillNo, parcel.carrier);
+      // A bare waybill carries no status change, just like an omitted active sibling.
+      if (!parcel.logisticsEvents.length && parcel.status === 'unknown' && previous?.status) parcel.status = previous.status;
       const observations = [known.get(platformOrderId)?.firstSeenAt, previous?.logisticsCheckedAt, previous?.logisticsDetailCheckedAt,
         ...(previous?.logisticsEvents || []).filter(event => !logisticsEventTimeIssue(event, checkedAt)).map(event => event.time)]
         .filter(time => Number.isSafeInteger(time) && time > 0 && time <= checkedAt);
-      parcel.logisticsEvents = anchorTaobaoEventTimes(parcel.logisticsEvents, anchor, checkedAt, fullTracks.get(parcel.waybillNo),
+      parcel.logisticsEvents = anchorTaobaoEventTimes(parcel.logisticsEvents, anchor, checkedAt, fullTracks.get(parcel),
         { observedAt: observations.length ? Math.min(...observations) : checkedAt, savedEvents: previous?.logisticsEvents || [] });
     }
     return { shipments: parcels, orderUpdates: updates, warnings, logisticsFailures };

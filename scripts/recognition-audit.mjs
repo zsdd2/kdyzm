@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { safeStationValidationFailure } from '../src/station-text.mjs';
+import { safeRecognitionConflict } from '../src/interaction-diagnostics.mjs';
 import { observeParcelEta, summarizeParcelEta } from './parcel-eta-observations.mjs';
 import { fullScopeReasons, includeSharedOwners } from './recognition-audit-scope.mjs';
 
@@ -32,11 +33,16 @@ const enums = {
   phase: ['request', 'import', 'sync', 'session'], trigger: ['manual', 'passive', 'order', 'enhancement'],
   ackResult: ['applied', 'already_applied', 'rejected', 'conflict', 'error'],
   stage: ['sync', 'request', 'validation', 'import', 'store_lock', 'database_read', 'upgrade_backup', 'core_init', 'core_execute', 'json', 'projection', 'persistence', 'cursor_commit', 'ack'],
-  errorCode: ['none', 'network', 'unauthorized', 'invalid_response', 'stale_snapshot', 'stage_failed', 'cursor_failed', 'ack_rejected', 'collection_failed', 'credentials_unavailable', 'unavailable'],
+  errorCode: [
+    'none', 'network', 'unauthorized', 'invalid_response', 'stale_snapshot', 'core_timeout', 'core_interrupted',
+    'stage_failed', 'cursor_failed', 'ack_rejected', 'collection_failed', 'credentials_unavailable', 'unavailable'
+  ],
 };
 export function safeInteraction(event) {
   const safe = {};
   for (const [key, allowed] of Object.entries(enums)) if (allowed.includes(event[key])) safe[key] = event[key];
+  const conflict = safeRecognitionConflict(event);
+  if (conflict) safe.recognitionConflict = conflict;
   for (const key of numeric) if (Number.isSafeInteger(event[key]) && event[key] >= 0) safe[key] = event[key];
   for (const key of ['metadataOnly', 'durationCapped', 'failureSummary']) if (typeof event[key] === 'boolean') safe[key] = event[key];
   for (const [key, length] of [['operationId', 32], ['dataVersion', 64], ['deviceKey', 12]])
@@ -147,7 +153,9 @@ export async function runRecognitionAudit({ get, previous = {}, checkpoint, now 
       : now - RECENT_DAYS * DAY;
     const recent = value => Number.isSafeInteger(value) && value > 0 && value >= cutoff && value <= now;
     if (full) {
-      const feedback = { available: true, total: 0, kindCounts: {}, reasonCounts: {}, failureCounts: {}, failureFieldCounts: {} };
+      const feedback = { available: true, total: 0, kindCounts: {}, reasonCounts: {}, failureCounts: {}, failureFieldCounts: {}, statusCounts: {} };
+      const failed = new Map();
+      let unlinkedRows = 0;
       report.stationFeedback = feedback;
       feedback.complete = false;
       let before = '0';
@@ -157,6 +165,17 @@ export async function runRecognitionAudit({ get, previous = {}, checkpoint, now 
           assert.ok(Array.isArray(page.items));
           for (const row of page.items) {
             feedback.total++;
+            const state = ['pending', 'review', 'applied', 'failed', 'withdrawn', 'rejected'].includes(row.status) ? row.status : 'unknown';
+            feedback.statusCounts[state] = (feedback.statusCounts[state] || 0) + 1;
+            // A single candidate can back several corrections. Applied rows can still carry an old failure.
+            if (state === 'failed') {
+              const id = row.candidateRef;
+              if (typeof id !== 'string' || !/^[a-f0-9]{24}$/u.test(id)) unlinkedRows++;
+              else {
+                const category = /^[A-Z_]{1,64}$/u.test(row.failureCategory) ? row.failureCategory : 'UNKNOWN';
+                failed.set(id, failed.has(id) && failed.get(id) !== category ? 'CONFLICT' : category);
+              }
+            }
             for (const [key, bucket, valid] of [['kind', feedback.kindCounts, /^(station_correction|manual_match)$/],
               ['reasonCode', feedback.reasonCounts, /^[A-Z_]{1,64}$/], ['failureCategory', feedback.failureCounts, /^[A-Z_]{1,64}$/]]) {
               if (typeof row[key] === 'string' && valid.test(row[key])) bucket[row[key]] = (bucket[row[key]] || 0) + 1;
@@ -176,6 +195,7 @@ export async function runRecognitionAudit({ get, previous = {}, checkpoint, now 
         }
       } while (before !== null);
       feedback.complete = feedback.available;
+      if (feedback.complete) feedback.failedCandidates = { total: failed.size, categories: countBy([...failed.values()], value => value), unlinkedRows };
     }
     report.orderScope = { recentDays: RECENT_DAYS, legacySamplesWithoutOrder: 0, olderClosedTasksSkipped: 0, recentSampleOrders: 0 };
     const add = (id, evidence) => { if (id) byOrder.set(id, [...(byOrder.get(id) || []), evidence]); };
