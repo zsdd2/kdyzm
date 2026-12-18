@@ -143,6 +143,25 @@ var PickCodeLogistics = (function () {
     var match = stationMatch(description, rules);
     return match && match.pickupAddress ? match.station : '';
   }
+  function uncertainSmsArrival(description) {
+    return /(?:疑似|是否|可能|假如|如果|若已|预计|尚未|未能)[^，,。；;！？!?\r\n]{0,12}(?:到达|已到|送至|送达|放置|暂存|存放|存入|投递|包裹在|快递在)/.test(text(description));
+  }
+  function smsArrivalStation(description) {
+    var value=text(description),parts=fragments(value),i,match,suffix,site,result='';
+    if(UNREALIZED.test(value)||pickupCycleReset(value)||uncertainSmsArrival(value)||/(?:取件|取货|自提)地址/.test(value))return '';
+    for(i=0;i<parts.length;i++){
+      if(!/已(?:经)?(?:成功)?(?:送|放|投递|派送|暂存|存放|存入|到)/.test(parts[i].value))continue;
+      match=fragmentMatch(parts[i],null,true);
+      if(!match||match.kind!=='arrival')continue;
+      suffix=cabinetSuffix(match.station);
+      site=catalogStationKey(match.station);
+      if(suffix)site=site.slice(0,-suffix.length);
+      if(!POINT.test(site)&&!/.{2}店$/.test(site))continue;
+      if(result&&catalogStationKey(result)!==catalogStationKey(match.station))return '';
+      result=match.station;
+    }
+    return result;
+  }
   function pickupArrivalEvent(description, stationHint, rules) {
     var value = text(description), parts, i, match;
     if (!value || UNREALIZED.test(value) || pickupCycleReset(value) || REMINDER.test(value)) return false;
@@ -278,12 +297,19 @@ var PickCodeLogistics = (function () {
     });
     return entries;
   }
+  // Strip only a complete, bounded cabinet label. Never split a longer identifier or a zone prefix.
+  function cabinetSuffix(value) {
+    var key = catalogStationKey(value);
+    var match = /(?:^|[^A-Za-z0-9])((?:(?:[A-Za-z]{1,3}|\d{1,2})区)?(?:[A-Za-z]{1,3}\d{0,4}|\d{1,4})号?(?:快递柜|自提柜|柜))$/.exec(key);
+    if (!match) return '';
+    var base = key.slice(0, -match[1].length);
+    return /[A-Za-z0-9]区$/.test(base) ? '' : match[1];
+  }
   function catalogStation(value, catalog) {
     var key = catalogStationKey(value), entries = catalogEntries(catalog), names = [value], owners = [];
     var found = entries.filter(function (entry) { return entry.key === key; });
-    var suffix = !found.length && /^(.+?\D)\d{1,4}号柜$/.exec(key);
-    if (suffix && !pickupAddressPlaceholder(suffix[1]) && !/^(?:兔喜|菜鸟(?:裹裹)?|丰巢智能柜)$/.test(suffix[1])) {
-      var base = suffix[1];
+    var suffix = !found.length && cabinetSuffix(key), base = suffix && key.slice(0, -suffix.length);
+    if (base && !pickupAddressPlaceholder(base) && !/^(?:兔喜|菜鸟(?:裹裹)?|丰巢智能柜)$/.test(base)) {
       found = entries.filter(function (entry) { return entry.key === base; });
       // An explicit cabinet variant is stronger evidence than a station-only match.
       if (found.length && entries.some(function (entry) {
@@ -396,6 +422,8 @@ var PickCodeLogistics = (function () {
   return { defaults: defaults, validateRule: validateRule, validateRules: validateRules, pickupStation: pickupStation, pickupAddress: pickupAddress, pickupArrivalEvent: pickupArrivalEvent, pddCabinetExit: pddCabinetExit,
     pddShopEntry: pddShopEntry, pickupEvidence: pickupEvidence, doorstepEvidence: doorstepEvidence, eventTimeIssue: eventTimeIssue,
     catalogStation: catalogStation, catalogPickupEvidence: catalogPickupEvidence, eventStatus: eventStatus, homeDeliveryCompleted: homeDeliveryCompleted,
+    cabinetSuffix: cabinetSuffix, catalogLocationConflict: catalogLocationConflict, smsArrivalStation: smsArrivalStation,
+    uncertainSmsArrival: uncertainSmsArrival,
     genericPickupStation: genericPickupStation, pickupAddressPlaceholder: pickupAddressPlaceholder,
     pickupCycleReset: pickupCycleReset, test: function (rule, sample) {
       var draft = {}, key;

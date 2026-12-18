@@ -7,8 +7,8 @@ android {
         applicationId 'local.pickcode.assistant'
         minSdk 23
         targetSdk 35
-        versionCode 30215
-        versionName '3.2.15'
+        versionCode 30216
+        versionName '3.2.16'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
