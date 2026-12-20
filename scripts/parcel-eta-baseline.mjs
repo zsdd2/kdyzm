@@ -11,7 +11,7 @@ function exclusionReason(row, idCounts) {
   if (row.sameCycle !== true) return 'unknown_cycle';
   if (row.stationConflict) return 'station_conflict';
   if (!knownTime(row.shippedAt)) return 'missing_shipping';
-  if (!knownTime(row.arrivalAt)) return row.status === 'transit' ? 'in_transit' : 'missing_arrival';
+  if (!knownTime(row.arrivalAt)) return row.status === 'transit' && row.picked !== true ? 'in_transit' : 'missing_arrival';
   if (row.shippedAtSource !== 'platform_event' || !['platform_event', 'locker_arrival'].includes(row.arrivalAtSource))
     return 'unknown_time_source';
   if (!knownPrecision(row.shippedAtPrecision) || !knownPrecision(row.arrivalAtPrecision))

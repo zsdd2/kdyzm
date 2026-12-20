@@ -59,6 +59,8 @@ export function observeParcelEta(observations, detail, observedAt) {
     if (newlyVerified) delete row.exclusion;
     row.lastObservedAt = observedAt;
     row.status = view.status;
+    // Pickup is per cycle. Only an explicit value can change it; it never supplies an arrival timestamp.
+    if (typeof shipment.picked === 'boolean') row.picked = shipment.picked;
     row.stationConflict = view.station?.conflict === true || view.quality?.arrivalTime?.reasonCode === 'STATION_CONFLICT';
     if (view.deliveryMode === 'doorstep' || shipment.waybillVerification === 'unverified' || ['returning', 'returned'].includes(view.status)) {
       row.exclusion = view.deliveryMode === 'doorstep' ? 'doorstep'
@@ -113,7 +115,7 @@ export function summarizeParcelEta(observations, now) {
     total: rows.length,
     dispatched: usable.filter(row => row.shippingObservedAt).length,
     arrived: usable.filter(row => row.arrivalObservedAt).length,
-    inTransit: usable.filter(row => row.shippingObservedAt && !row.arrivalObservedAt && row.status === 'transit').length,
+    inTransit: baseline.excluded.in_transit ?? 0,
     pruned,
     exclusions: {},
   };
