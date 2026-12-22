@@ -15,6 +15,22 @@ const dailyAt = day => Date.parse(`${day}T03:00:00+08:00`);
 const validTime = (time, now) => Number.isSafeInteger(time) && time > 0 && time <= now;
 const idText = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 
+// Compare event times, not upload age: a late upload can belong to a long-running order.
+function predatesOnlyCandidate(report, scopes, now) {
+  if (scopes.length !== 1 || report.reasonCodes?.length !== 1
+    || !['evidence_conflict', 'insufficient_evidence'].includes(report.reasonCodes[0])) return false;
+  const { order } = scopes[0], occurredAt = report.source?.occurredAt;
+  return order?.orderDateSource === 'platform' && !order.dateOverride && ['minute', 'second'].includes(order.orderDatePrecision)
+    && validTime(order.orderDate, now) && validTime(occurredAt, now) && order.orderDate - occurredAt >= 15 * DAY;
+}
+
+// A stale proposal for a different order must not replace the last confirmed association.
+export function reportReceipt(record) {
+  const task = record.ignoredReport || record;
+  return { id: task.clientId, revision: task.reportRevision, status: task.status,
+    retryCount: task.retryCount, reasonCode: task.reasonCode, nextRetryAt: task.nextRetryAt || 0 };
+}
+
 function missedArrival(event, now) {
   if (!validTime(event.time, now) || logisticsEventTimeIssue(event, now) === 'timeConflict' || typeof event.description !== 'string') return false;
   for (const part of event.description.split(/[，,。；;！？!?\n\r]/u)) {
@@ -119,6 +135,9 @@ export class RecognitionWorkflow {
     const current = scopes.filter(scope => !scope.closed);
     if (!current.length) return { closed: true, reasonCode: 'SOURCE_INACTIVE' };
     const active = current.filter(scope => !scope.blocked);
+    if (task.contentKind === 'pickup_match' && active.length && predatesOnlyCandidate(task, scopes, this.now())) {
+      return { closed: true, reasonCode: 'SOURCE_BEFORE_ORDER' };
+    }
     return active.length ? { ...active[0], sources: active, partlyBlocked: active.length !== current.length } : current[0];
   }
   reevaluate(task) {
@@ -185,16 +204,26 @@ export class RecognitionWorkflow {
       || report.reasonCodes.some(code => typeof code !== 'string' || !/^[a-z_]{1,80}$/.test(code))) fail(400, 'INVALID_RECOGNITION_REPORT', '识别问题格式无效');
     const id = `recognition-${hash(JSON.stringify([deviceId, report.id])).slice(0, 32)}`, previous = this.task(id);
     if (previous && previous.sourceId !== report.sourceId) fail(409, 'RECOGNITION_REPORT_CONFLICT', '问题来源与已保存记录不一致');
-    if (previous && report.revision <= previous.reportRevision) return previous;
+    if (previous && report.revision <= reportReceipt(previous).revision) return previous;
     if (report.state === 'resolved' || report.state === 'withdrawn') {
       if (!previous && report.state === 'resolved') fail(409, 'RECOGNITION_REPORT_UNKNOWN', '未找到该设备的问题记录');
+      const ignored = previous?.ignoredReport;
+      const confirmIgnored = ignored && report.state === 'resolved' && report.candidateShipmentIds?.length === 1
+        && report.candidateShipmentIds[0] === ignored.shipmentId;
       const base = previous || { id, ...recognitionMethod('other', 'station_match'), deviceId, clientId: report.id, sourceId: report.sourceId,
         accountId: '', accountIds: [], orderId: '', shipmentId: '', candidateShipmentIds: [], sourceFingerprint: '', evidenceVersion: 0,
         initialFailures: 0, retryCount: 0, aiAttempts: 0, createdAt: this.now(), lastJobId: '', lastJobIds: [], pendingJobs: [], candidateIds: [],
         problemCode: 'UNMATCHED_PICKUP' };
-      return this.save({ ...base, reportRevision: report.revision, reportState: report.state, observedAt: report.observedAt, reasonCodes: [...report.reasonCodes],
+      const terminal = { ...(confirmIgnored ? ignored : base), reportRevision: report.revision, reportState: report.state,
+        observedAt: report.observedAt, reasonCodes: [...report.reasonCodes],
         status: report.state === 'withdrawn' ? 'ignored' : 'resolved', nextRetryAt: 0,
-        reasonCode: report.state === 'withdrawn' ? 'SOURCE_WITHDRAWN' : 'CLIENT_MATCH_CONFIRMED' });
+        reasonCode: report.state === 'withdrawn' ? 'SOURCE_WITHDRAWN' : 'CLIENT_MATCH_CONFIRMED' };
+      delete terminal.ignoredReport;
+      if (!confirmIgnored) return this.save(terminal);
+      return this.store.transaction(() => {
+        this.db.prepare('DELETE FROM recognition_attempts WHERE task_id=?').run(id);
+        return this.save(terminal);
+      });
     }
     const ids = report.candidateShipmentIds;
     if (!Array.isArray(ids) || !ids.length || ids.length > 20 || ids.some(id => !idText(id)) || new Set(ids).size !== ids.length)
@@ -213,16 +242,23 @@ export class RecognitionWorkflow {
     source.waybillNo = ''; source.pickupCode = '';
     const scope = scopes.find(scope => !scope.blocked) || scopes[0],
       fingerprint = this.reportFingerprint(source, scopes.map(({ shipment }) => shipment), report.reasonCodes);
-    const changed = !!previous && (previous.privacyFingerprint || previous.sourceFingerprint) !== fingerprint;
-    const fresh = !previous || changed;
+    const stale = predatesOnlyCandidate(report, scopes, this.now());
+    const keepConfirmation = stale && previous?.status === 'resolved';
+    // Order date and generic report reasons are deliberately not part of the AI fingerprint.
+    const changed = !!previous && ((previous.privacyFingerprint || previous.sourceFingerprint) !== fingerprint
+      || (!stale && previous.reasonCode === 'SOURCE_BEFORE_ORDER'));
+    const fresh = !previous || changed || keepConfirmation;
     const previousState = previous?.reportState || (previous?.reasonCode === 'CLIENT_MATCH_CONFIRMED' ? 'resolved'
       : previous?.reasonCode === 'SOURCE_WITHDRAWN' ? 'withdrawn' : 'unresolved');
     const restored = !!previous && TERMINAL.has(previous.status) && previousState !== 'unresolved';
     const platforms = [...new Set(scopes.map(scope => scope.account.platform))];
-    if (!previous && this.tasks().filter(task => !TERMINAL.has(task.status)).length >= ACTIVE_LIMIT) fail(429, 'RECOGNITION_QUEUE_FULL', '识别问题队列已满');
+    const entersQueue = !stale && (!previous || TERMINAL.has(previous.status) && (fresh || restored));
+    if (entersQueue && this.tasks().filter(task => !TERMINAL.has(task.status)).length >= ACTIVE_LIMIT) {
+      fail(429, 'RECOGNITION_QUEUE_FULL', '识别问题队列已满');
+    }
     const task = this.store.transaction(() => {
-      if (changed) this.db.prepare('DELETE FROM recognition_attempts WHERE task_id=?').run(id);
-      return this.save({ ...previous, ...(fresh ? { initialFailures: 1, retryCount: 0, aiAttempts: 0, evidenceVersion: (previous?.evidenceVersion || 0) + 1,
+      if (changed && !keepConfirmation) this.db.prepare('DELETE FROM recognition_attempts WHERE task_id=?').run(id);
+      const next = { ...previous, ...(fresh ? { initialFailures: 1, retryCount: 0, aiAttempts: 0, evidenceVersion: (previous?.evidenceVersion || 0) + 1,
         lastJobId: '', lastJobIds: [], pendingJobs: [], candidateIds: [], resumeStatus: '' } : {}),
         id, createdAt: previous?.createdAt || this.now(), ...recognitionMethod(platforms.length === 1 ? platforms[0] : 'other', 'station_match'),
         status: fresh ? scope.blocked ? 'blocked' : 'pending' : restored ? scope.blocked ? 'blocked' : previous.retryCount >= 3 ? 'review' : 'pending' : previous.status,
@@ -230,7 +266,12 @@ export class RecognitionWorkflow {
         accountId: scope.account.id, accountIds: [...new Set(scopes.map(scope => scope.account.id))], orderId: scope.order.id, shipmentId: scope.shipment.id,
         deviceId, clientId: report.id, reportRevision: report.revision, reportState: report.state, sourceId: report.sourceId,
         sourceFingerprint: !fresh ? previous.sourceFingerprint : fingerprint, privacyFingerprint: !fresh ? previous.privacyFingerprint : undefined, source, candidateShipmentIds: [...ids],
-        observedAt: report.observedAt, reasonCodes: [...report.reasonCodes], reasonCode: changed ? 'SOURCE_CHANGED' : restored ? 'UNMATCHED_PICKUP' : previous?.reasonCode || 'UNMATCHED_PICKUP', problemCode: 'UNMATCHED_PICKUP' });
+        observedAt: report.observedAt, reasonCodes: [...report.reasonCodes],
+        reasonCode: changed ? 'SOURCE_CHANGED' : restored ? 'UNMATCHED_PICKUP' : previous?.reasonCode || 'UNMATCHED_PICKUP',
+        problemCode: 'UNMATCHED_PICKUP',
+        ...(stale ? { status: 'ignored', reasonCode: 'SOURCE_BEFORE_ORDER', nextRetryAt: 0 } : {}) };
+      delete next.ignoredReport;
+      return this.save(keepConfirmation ? { ...previous, ignoredReport: next } : next);
     });
     this.schedule(); return task;
   }

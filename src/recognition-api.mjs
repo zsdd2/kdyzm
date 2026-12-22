@@ -1,12 +1,15 @@
 import { fail, hash, onlyKeys } from './security.mjs';
 import { serverVersion } from './version.mjs';
+import { reportReceipt } from './recognition-workflow.mjs';
 
 export function createRecognitionApi({ store, workflow, recognitionAi, stations, logisticsRules, logisticsDaily, now }) {
   const readable = (device, task) => (task.candidateShipmentIds || [task.shipmentId]).every(id => store.canRead(device, store.shipment(id)));
-  const issue = task => ({ id: task.clientId, revision: task.reportRevision, status: task.status,
-    retryCount: task.retryCount, reasonCode: task.reasonCode, nextRetryAt: task.nextRetryAt || 0 });
-  const issues = (device, accountIds) => workflow.tasks().filter(task => task.deviceId === device.id && readable(device, task)
-    && (!accountIds?.length || (task.accountIds || [task.accountId]).every(id => accountIds.includes(id)))).slice(-100).map(issue);
+  function issues(device, accountIds, priority) {
+    const visible = workflow.tasks().filter(task => task.deviceId === device.id && readable(device, task.ignoredReport || task)
+      && (!accountIds?.length || (task.ignoredReport?.accountIds || task.accountIds || [task.accountId]).every(id => accountIds.includes(id))));
+    if (priority && visible.length > 100) visible.sort((a, b) => Number(priority.has(a.clientId)) - Number(priority.has(b.clientId)));
+    return visible.slice(-100).map(reportReceipt);
+  }
   function submit(device, body) {
     onlyKeys(body, ['schemaVersion', 'items']);
     if (body.schemaVersion !== 1 || !Array.isArray(body.items) || body.items.length < 1 || body.items.length > 20)
@@ -16,17 +19,19 @@ export function createRecognitionApi({ store, workflow, recognitionAi, stations,
       const previous = workflow.tasks().find(task => task.deviceId === device.id && task.clientId === report.id);
       // Withdrawal belongs to the reporting device even after its parcel scope changes.
       if (report.state === 'withdrawn' && previous) continue;
-      if (previous && !readable(device, previous)) fail(403, 'SCOPE_FORBIDDEN', '识别问题不在设备授权范围内');
+      if (previous && (!readable(device, previous) || previous.ignoredReport && !readable(device, previous.ignoredReport))) {
+        fail(403, 'SCOPE_FORBIDDEN', '识别问题不在设备授权范围内');
+      }
       for (const id of report.candidateShipmentIds) {
         const shipment = store.shipment(id);
         if (!shipment || store.shipmentAlias(id).id !== id || !store.canRead(device, shipment)) fail(403, 'SCOPE_FORBIDDEN', '候选包裹不在设备授权范围内');
       }
     }
     const accepted = store.transaction(() => body.items.map(report => {
-      const task = workflow.submit(report, { deviceId: device.id });
-      return { id: task.clientId, revision: task.reportRevision };
+      const { id, revision } = reportReceipt(workflow.submit(report, { deviceId: device.id }));
+      return { id, revision };
     }));
-    return { accepted, issues: issues(device) };
+    return { accepted, issues: issues(device, undefined, new Set(accepted.map(item => item.id))) };
   }
   function review({ limit = 100, after = 0 } = {}) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(after) || after < 0)
