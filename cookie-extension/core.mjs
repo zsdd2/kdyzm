@@ -12,6 +12,28 @@ export const PLATFORMS = {
 };
 
 export function problem(code) { return Object.assign(new Error(code), { code }); }
+
+export function verificationFields(account) {
+  const state = account.verificationState;
+  return { enabled: account.enabled !== false, recheckLogin: account.recheckLogin === true,
+    ...(['queued', 'running'].includes(state) ? { verificationState: state } : {}) };
+}
+
+export function manualVerification(account, automatic) {
+  return !automatic && account.platform === 'taobao' && ['expired', 'error'].includes(account.status) && account.enabled && account.recheckLogin
+    ? { recheckLogin: true } : {};
+}
+
+export function syncOutcome(data, account) {
+  const state = data.job?.state;
+  const retryAt = data.retryAt ?? data.job?.retryAt;
+  return {
+    changed: data.changed === true, account,
+    ...(['queued', 'running', 'completed', 'expired', 'disabled', 'error', 'cooldown'].includes(state) ? { jobState: state } : {}),
+    ...(Number.isSafeInteger(retryAt) && retryAt > 0 ? { retryAt } : {})
+  };
+}
+
 export function baseOrigin(input) {
   if (typeof input !== 'string' || !input.trim() || /[\\\s]/u.test(input.trim())) throw problem('INVALID_BASE_URL');
   let url;

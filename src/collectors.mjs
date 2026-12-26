@@ -136,8 +136,7 @@ async function mtop(session, data, pc = false, detail = false) {
   if (/SESSION_EXPIRED|TOKEN_EXOIRED|TOKEN_EXPIRED|NEED_LOGIN/.test(ret)) expired();
   if (ret && !ret.includes('SUCCESS')) upstream();
   if (!parsed.data || !Object.keys(parsed.data).length) {
-    if (detail) throw new CollectorError('UPSTREAM_FORMAT', '平台未返回可解析订单详情');
-    expired();
+    throw new CollectorError('UPSTREAM_FORMAT', detail ? '平台未返回可解析订单详情' : '淘宝未返回可解析订单列表，已保留原记录');
   }
   return parsed.data;
 }

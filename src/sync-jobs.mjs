@@ -135,7 +135,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
   function waitingForQuota(job, time) {
     return job.automatic && !job.orderId && !job.startedAt && planner.quotaUsed(job.accountId, time);
   }
-  function pump(accountId) {
+  function pump(accountId, loginCheck = null) {
     if (closed || running.has(accountId)) return;
     clearTimeout(timers.get(accountId)); timers.delete(accountId);
     const queue = queues.get(accountId) || [];
@@ -154,7 +154,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
       queue.shift(); Object.assign(record.job, { state: 'disabled', retryAt: 0, error: '账号同步已关闭，请先在后台启用' });
       finish(record); pump(accountId); return;
     }
-    if (incremental(record.job) && account.status === 'expired') {
+    if (incremental(record.job) && account.status === 'expired' && record !== loginCheck) {
       queue.shift(); Object.assign(record.job, { state: 'expired', retryAt: 0, error: safeError({ code: 'ACCOUNT_EXPIRED' }) });
       finish(record); pump(accountId); return;
     }
@@ -283,6 +283,10 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
         }
         const message = safeError(error), expired = error.code === 'ACCOUNT_EXPIRED';
         Object.assign(record.job, { state: expired ? 'expired' : 'error', error: message });
+        if (account.platform === 'taobao' && !record.job.orderId
+          && ['UPSTREAM_FORMAT', 'UPSTREAM_ERROR', 'UPSTREAM_BLOCKED', 'UPSTREAM_RATE_LIMITED'].includes(error.code)) {
+          record.job.loginRetryable = true;
+        }
         store.updateAccount(accountId, { status: expired ? 'expired' : 'error', error: message, warnings: [] });
       } finally {
         running.delete(accountId);
@@ -302,7 +306,35 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
     });
     running.set(accountId, task);
   }
-  function request(accountId, orderId = '', { onlyIfStale = false, automatic = false, detailBatch = 0 } = {}) {
+  function loginVerification(account) {
+    if (!account?.enabled) return {};
+    const record = scopes.get(`${account.id}:`);
+    if (record?.accountVersion === collectionVersion(account) && active(record.job)) {
+      return { verificationState: record.job.state };
+    }
+    if (account.platform !== 'taobao') return {};
+    const last = account.status === 'error' && saved(account.id, '');
+    const retry = last?.loginRetryable && last.state === 'error' && last.finishedAt >= account.lastAttemptAt;
+    return account.status === 'expired' || retry ? { recheckLogin: true } : {};
+  }
+  // This exception belongs only to the immediately admitted job. Never persist it or grant it to a queued job.
+  function recheckTaobao(accountId) {
+    const account = store.account(accountId);
+    if (!loginVerification(account).recheckLogin) return {};
+    const time = now();
+    const due = Math.max(time, account.lastAttemptAt ? account.lastAttemptAt + INTERVAL : 0,
+      planner.automaticAfter(account, { automatic: true }, time));
+    const morning = quietUntil(time) || quietUntil(due);
+    const retryAt = morning ? Math.max(due, scheduledSyncAt(account.platform, morning - 1)) : due;
+    if (retryAt > time) return { retryAt };
+    if (running.has(accountId) || queues.get(accountId)?.length) return { retryAt: time + INTERVAL };
+    const { job } = enqueue(accountId, '', { automatic: true }, true);
+    return { job };
+  }
+  function request(accountId, orderId = '', options = {}) {
+    return enqueue(accountId, orderId, options, false);
+  }
+  function enqueue(accountId, orderId, { onlyIfStale = false, automatic = false, detailBatch = 0 }, loginCheck) {
     if (closed) fail(503, 'SERVICE_STOPPING', '服务正在重启，请稍后重试');
     const account = store.account(accountId);
     if (!account) fail(404, 'NOT_FOUND', '账号不存在');
@@ -360,7 +392,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
       }
     }
     persist(record);
-    if (state === 'queued') { queue.push(record); pump(accountId); } else finish(record);
+    if (state === 'queued') { queue.push(record); pump(accountId, loginCheck ? record : null); } else finish(record);
     return record;
   }
   for (const row of store.db.prepare('SELECT account_version,data FROM sync_job_summaries WHERE active=1 ORDER BY updated_at').all()) {
@@ -394,7 +426,7 @@ export function createSyncJobs({ store, collector, now, onImported = () => {}, o
   }
   // Delay recovery until the service has finished constructing its import callbacks.
   queueMicrotask(() => { for (const id of queues.keys()) pump(id); });
-  return { running, request, pump, replaceSession,
+  return { running, request, pump: accountId => pump(accountId), replaceSession, recheckTaobao, loginVerification,
     schedule(id) {
       const time = now();
       return { ...planner.summary(id, time), requests: traffic.summary(id, time) };

@@ -6,8 +6,6 @@ const PAIR_LIFETIME = 10 * 60000;
 const GRANT_LIFETIME = 90 * 86400000;
 const CONFIRM_LIFETIME = 5 * 60000;
 const LOGIN_FIELDS = { taobao: ['cookie2'], pdd: ['PDDAccessToken'], jd: ['thor', 'light_key'] };
-const accountSummary = ({ id, platform, label, familyId, familyName, credentialVersion, status }) =>
-  ({ id, platform, label, familyId, familyName, credentialVersion, status });
 const connectionSummary = row => ({ id: row.id, name: row.name, platform: row.platform, accountId: row.account_id,
   createdAt: row.created_at, expiresAt: row.expires_at, revokedAt: row.revoked_at, lastSyncAt: row.last_sync_at,
   identityBound: !!row.identity_hash, identityHint: row.identity_hint });
@@ -52,6 +50,10 @@ function loginChanged(platform, previous, replacement) {
 }
 
 export function createCookieSyncHandler({ store, jobs, configuration, now, rate, fixture, bodyOf, send, admin }) {
+  const accountSummary = account => {
+    const { id, platform, label, familyId, familyName, credentialVersion, status, enabled } = account;
+    return { id, platform, label, familyId, familyName, credentialVersion, status, enabled, ...jobs.loginVerification(account) };
+  };
   const db = store.db;
   let closed = false;
   db.exec(`CREATE TABLE IF NOT EXISTS cookie_sync_pairing (
@@ -271,7 +273,8 @@ export function createCookieSyncHandler({ store, jobs, configuration, now, rate,
     return { changed, ...summary(db.prepare('SELECT * FROM cookie_sync_connections WHERE id=?').get(row.id)), ...(job ? { job } : {}) };
   };
   const saveCookie = (row, body, authorize, rateKey = row.id) => {
-    onlyKeys(body, ['cookie', 'expectedCredentialVersion', 'confirmationToken']);
+    onlyKeys(body, ['cookie', 'expectedCredentialVersion', 'confirmationToken', 'recheckLogin']);
+    if (body.recheckLogin !== undefined && typeof body.recheckLogin !== 'boolean') fail(400, 'INVALID_INPUT', '重新验证参数无效');
     const account = store.account(row.account_id);
     if (!Number.isSafeInteger(body.expectedCredentialVersion) || body.expectedCredentialVersion < 1) fail(400, 'CREDENTIAL_VERSION_REQUIRED', '请先读取账号当前版本');
     if (account.credentialVersion !== body.expectedCredentialVersion) fail(409, 'COOKIE_CREDENTIAL_CONFLICT', '后台账号已更新，请重新读取后再同步');
@@ -282,17 +285,22 @@ export function createCookieSyncHandler({ store, jobs, configuration, now, rate,
       fail(409, 'COOKIE_CONFIRMATION_REQUIRED', '首次同步请预览并确认角色与平台账号');
     }
     const previous = store.cookie(account.id), changed = previous !== body.cookie;
+    const recheck = body.recheckLogin && jobs.loginVerification(account).recheckLogin;
     let collect = false;
     if (changed) {
       rate.check(`cookie-write:${rateKey}`, 6, 60000);
       const renewed = loginChanged(account.platform, previous, body.cookie);
       const initial = !row.identity_hash && account.status !== 'expired';
       const sameSession = !initial && !renewed;
-      collect = initial || renewed && (account.status === 'expired' || jobs.running.has(account.id));
+      collect = initial || renewed && (recheck || account.status === 'expired' || jobs.running.has(account.id));
       store.saveAccount({ cookie: body.cookie }, account.id, fixture, { preserveSyncSchedule: true, sameSession });
       if (!sameSession) jobs.replaceSession(account);
     }
     bindIdentity(row, identity);
+    if (!collect && recheck) {
+      const check = jobs.recheckTaobao(account.id);
+      return { ...syncResult(row, changed, authorize, false), ...check };
+    }
     return syncResult(row, changed, authorize, collect);
   };
 

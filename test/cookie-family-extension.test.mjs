@@ -9,10 +9,10 @@ const ADMIN = 'synthetic-family-extension-admin-credential';
 const fields = { taobao: { unb: '10001000', cookie2: 'fixture-tb' }, pdd: { pdd_user_id: '20002000', PDDAccessToken: 'fixture' }, jd: { pin: 'fixture-jd', thor: 'fixture' } };
 const header = platform => Object.entries(fields[platform]).map(([key, value]) => `${key}=${value}`).join('; ');
 const tick = () => new Promise(resolve => setImmediate(resolve));
-async function setup(t) {
+async function setup(t, options = {}) {
   const nativeFetch = globalThis.fetch, previousChrome = globalThis.chrome;
   const service = createService({ encryptionKey: randomBytes(32).toString('hex'), adminToken: ADMIN, baseUrl: 'https://fixture.example',
-    scheduler: false, fixture: true, collector: async () => ({ orders: [], shipments: [], warnings: [] }) });
+    scheduler: false, fixture: true, collector: async () => ({ orders: [], shipments: [], warnings: [] }), ...options });
   await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${service.server.address().port}`, storage = {}, reads = [], requests = [], opened = [];
   const allowed = new Set([base + '/*', ...Object.values(PLATFORMS).flatMap(profile => profile.origins)]);
@@ -48,6 +48,35 @@ async function setup(t) {
   return { service, base, family, flow, storage, reads, requests, opened, allowed, call, api, account, bind, nativeFetch,
     intercept: fn => { intercept = fn; }, waitCookie: promise => { cookieWait = promise; } };
 }
+
+test('family: a manual Taobao sync rechecks stale login; background changes never request a recheck', async t => {
+  const fixedNow = Date.parse('2026-12-26T11:45:00+08:00');
+  const calls = [];
+  const s = await setup(t, { now: () => fixedNow, collector: async account => {
+    calls.push(account.platform);
+    return { orders: [], shipments: [] };
+  } });
+  const account = s.account('taobao'), group = await s.bind(), ref = { id: group.id, accountId: account.id };
+  await s.call('select', { ...ref, enabled: true });
+  await s.call('confirmSync', { ...ref, confirmation: await s.call('previewSync', ref) });
+  await s.call('auto', { ...ref, enabled: true });
+  s.service.store.updateAccount(account.id, { enabled: true, status: 'expired', lastAttemptAt: fixedNow - 86400000 });
+  s.storage.familyConnections[0].accounts.find(item => item.account.id === account.id).lastDigest = '';
+  await s.flow.onAlarm('cookie-sync-periodic');
+  const uploads = () => s.requests.filter(x => x.path.endsWith('/cookie')).map(x => JSON.parse(x.body).recheckLogin);
+  assert.deepEqual(uploads(), [undefined, undefined]);
+  assert.equal(s.service.store.account(account.id).status, 'expired');
+  assert.deepEqual(calls, []);
+  const result = await s.call('sync', ref);
+  assert.deepEqual(uploads(), [undefined, undefined, true]);
+  assert.equal(result.account.status, 'syncing');
+  assert.equal(result.jobState, 'running');
+  assert.equal(result.changed, false);
+  await Promise.all(s.service.jobs.running.values());
+  const current = await s.call('status', { id: group.id });
+  assert.equal(current.accounts.find(item => item.account.id === account.id).account.status, 'ok');
+  assert.deepEqual(calls, ['taobao']);
+});
 
 test('family pairing and API paths accept only the defined scope and safe identifiers', async () => {
   const code = 'CF-' + '_'.repeat(43), baseUrl = 'https://fixture.example';

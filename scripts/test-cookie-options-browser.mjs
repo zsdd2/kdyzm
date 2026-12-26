@@ -32,8 +32,17 @@ writeFileSync(join(extension, 'manifest.json'), JSON.stringify(manifest));
 const artifacts = join(root, 'artifacts', 'cookie-options-browser-' + manifest.version);
 mkdirSync(artifacts, { recursive: true });
 const adminToken = randomBytes(32).toString('hex');
+let fixtureTime = 0, verificationGate;
+const verificationCalls = [];
 const service = createService({ encryptionKey: randomBytes(32).toString('hex'), adminToken, baseUrl: 'https://fixture.invalid',
-  scheduler: false, fixture: true, collector: async () => ({ orders: [], shipments: [], warnings: [] }) });
+  now: () => fixtureTime || Date.now(), scheduler: false, fixture: true, collector: async account => {
+    if (verificationGate) {
+      verificationCalls.push(account.id);
+      await verificationGate.promise;
+      if (verificationCalls.length === 1) throw Object.assign(new Error('fixture rejection'), { code: 'ACCOUNT_EXPIRED' });
+    }
+    return { orders: [], shipments: [], warnings: [] };
+  } });
 const credentialRequests = [];
 service.server.on('request', request => {
   if (request.method === 'POST' && /\/(?:preview|cookie)$/.test(request.url)) credentialRequests.push(request.url);
@@ -202,6 +211,64 @@ try {
   await page.locator('#results').filter({ hasText: '拼多多' }).waitFor();
   await waitUntil(async () => !(await role(groupId)).accounts.find(record => record.account.id === accounts.pdd.id).error, 'explicit retry after canceled flow');
   await closeFlow();
+  const taobaoKey=`family/${groupId}/${accounts.taobao.id}`;
+  // Drain first-login jobs in separate daytime slots before reproducing a stale login on the same browser session.
+  const hour = 3600000, day = 24 * hour;
+  fixtureTime = (Math.floor((Date.now() + 8 * hour) / day) + 1) * day + 2 * hour;
+  for (const account of Object.values(accounts)) {
+    service.jobs.pump(account.id);
+    await Promise.all(service.jobs.running.values());
+    fixtureTime += 300000;
+  }
+  const targetId = accounts.taobao.id, beforeRecheck = credentialRequests.length;
+  const versionBefore = service.store.account(targetId).credentialVersion;
+  service.store.updateAccount(targetId, { status: 'expired', lastAttemptAt: fixtureTime });
+  verificationGate = Promise.withResolvers();
+  await page.locator('[data-action="settings"]').first().click();
+  await page.locator('#flow-dialog [data-action="refresh"]').click();
+  await closeFlow();
+  const taobaoRow=page.locator(`.platform-row[data-entry="${taobaoKey}"]`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow();
+  await taobaoRow.getByRole('button',{name:'打开登录'}).waitFor();
+  await taobaoRow.getByRole('button',{name:'重新验证'}).click();
+  const taobaoResult=page.locator(`#results [data-entry="${taobaoKey}"].account-row`);
+  await taobaoResult.getByText('登录验证暂未开始').waitFor();
+  assert.match(await taobaoResult.innerText(),/后重新检查/);
+  assert.equal(await taobaoResult.locator('.result-check').count(),0);
+  await taobaoResult.getByRole('button',{name:'打开登录'}).waitFor();
+  await noOverflow();
+  assert.deepEqual(verificationCalls, []);
+  await screenshot('taobao-retry.png');
+  fixtureTime += 300000;
+  await taobaoResult.getByRole('button',{name:'重新检查'}).click();
+  await taobaoResult.getByText('等待后台验证').waitFor();
+  assert.equal(await taobaoResult.locator('.result-check').count(),0);
+  assert.equal(service.store.account(targetId).status, 'syncing');
+  assert.deepEqual(verificationCalls, [targetId]);
+  verificationGate.resolve();
+  await taobaoResult.getByText('登录验证未通过').waitFor();
+  assert.equal(service.store.account(targetId).status, 'expired');
+  assert.equal(await taobaoResult.locator('.result-check').count(),0);
+  await noOverflow();
+  await screenshot('taobao-rejected.png');
+  await page.setViewportSize({ width: 1120, height: 900 });
+  fixtureTime += 300000;
+  verificationGate = Promise.withResolvers();
+  await taobaoResult.getByRole('button',{name:'重新检查'}).click();
+  await taobaoResult.getByText('等待后台验证').waitFor();
+  verificationGate.resolve();
+  await taobaoResult.getByText('后台最近采集成功').waitFor();
+  assert.equal(await taobaoResult.locator('.result-check').count(),1);
+  const path = `/v1/cookie-sync/families/current/accounts/${targetId}/cookie`;
+  assert.deepEqual(credentialRequests.slice(beforeRecheck), [path, path, path]);
+  assert.equal(service.store.account(targetId).status, 'ok');
+  assert.equal(service.store.account(targetId).credentialVersion, versionBefore);
+  assert.deepEqual(verificationCalls, [targetId, targetId]);
+  verificationGate = null;
+  await screenshot('taobao-verified.png');
+  await closeFlow(); await page.reload(); await page.locator('.role-card').first().waitFor();
+  check('expired Taobao rechecks only its own account and waits for a read-only validation result');
   const manage = async () => page.locator(`[data-action="manage"][data-role="${roleKey}"]`).click();
   const entry = platform => `family/${groupId}/${accounts[platform].id}`;
   await manage();
@@ -311,6 +378,7 @@ try {
   writeFileSync(join(artifacts, 'results.json'), JSON.stringify({ result: 'fail', error: error.message, checks, screenshots, pageErrors }, null, 2));
   throw error;
 } finally {
+  verificationGate?.resolve();
   await context?.close(); await service.close();
   // temporary is the exact mkdtemp directory created above, never a user profile.
   rmSync(temporary, { recursive: true, force: true });

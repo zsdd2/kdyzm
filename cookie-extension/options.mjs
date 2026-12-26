@@ -7,6 +7,8 @@ const version=chrome.runtime.getManifest().version, releasePage=`https://github.
 let settings={baseUrl:'',name:'我的 Chrome',baseUrls:[]}, legacy=[], groups=[], roles=[];
 let pending=null, pair=null, roleKey='', mode='', connection='checking', modalVersion=0;
 let busy=false, active=true, refreshBusy=false, pollBusy=false, pollTimer, loginTimer, refreshTimer, lastFocus=null, pendingLogin=null;
+const verificationDelays=[2000,4000,6000,10000,15000];
+let verificationTimer, verificationState, verificationChecks=0;
 const role=()=>roles.find(item=>item.key===roleKey);
 const textError=error=>error.message||errorText(error);
 const btn=(label,action,kind='primary',attrs='')=>`<button type="button" class="button ${kind}" data-action="${action}" ${attrs}>${label}</button>`;
@@ -23,7 +25,10 @@ async function requirePermission(promise){if(!await promise)throw Object.assign(
 function busyControls(){for(const el of content.querySelectorAll('button,input,textarea')){if(el.dataset.action==='close')continue;if(busy){if(!el.hasAttribute('data-previous-disabled'))el.dataset.previousDisabled=String(el.disabled);el.disabled=true;}else if(el.hasAttribute('data-previous-disabled')){el.disabled=el.dataset.previousDisabled==='true';delete el.dataset.previousDisabled;}}}
 async function run(fn){if(busy)return;const epoch=modalVersion;busy=true;busyControls();try{await fn();}catch(error){if(epoch===modalVersion&&$('dialog-error'))$('dialog-error').textContent=textError(error);else notice(textError(error),true);}finally{busy=false;busyControls();}}
 function shell(view,kicker,body){mode=view;const opening=!dialog.open;if(opening){lastFocus=document.activeElement;modalVersion++;}content.innerHTML=`<div class="dialog-top"><div class="dialog-kicker">${icon('package')}${esc(kicker)}</div><button class="icon-button" data-action="close" aria-label="关闭弹窗">${icon('close')}</button></div><div class="dialog-body">${body}<p id="dialog-error" role="alert"></p></div>`;if(opening)dialog.showModal();busyControls();$('dialog-title')?.focus({preventScroll:true});}
-function close(){modalVersion++;mode='';pair=null;pendingLogin=null;clearTimeout(loginTimer);void flow.cancel().catch(()=>{});if(dialog.open)dialog.close();}
+function close(){
+  modalVersion++;mode='';pair=null;pendingLogin=null;clearTimeout(loginTimer);stopVerification();
+  void flow.cancel().catch(()=>{});if(dialog.open)dialog.close();
+}
 dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
 dialog.addEventListener('close',()=>{if(lastFocus?.isConnected&&!dialog.open)lastFocus.focus();});
 async function loadLocal(){const [s,l,g,p]=await Promise.all([call('settings:get'),call('list'),call('family:list'),call('family:pendingRequest')]);settings=s;legacy=l;groups=g;pending=p;roles=rolesFrom(legacy,groups,settings.baseUrl);render();}
@@ -36,11 +41,78 @@ function render(){
  +(roles.length?roles.map(renderRole).join('')+`<button class="add-authorization" data-action="add">${icon('plus')}添加授权<span>绑定后台 · 反向授权</span></button>`:`<section class="role-card empty-state" id="empty"><div class="empty-graphic">${platformOrder.map(logo).join('')}</div><h2>从一次授权开始。</h2><p>选择要同步的平台，连接到你的角色。<br>以后只需一键，登录状态即可同步。</p>${btn(icon('plus')+'添加授权','add')}<p class="compact-note">支持淘宝、京东、拼多多</p></section>`);
 }
 function renderRole(item){const selected=item.entries.filter(e=>e.selected),auto=selected.filter(e=>e.auto).length;return `<section class="role-card" data-role="${esc(item.key)}"><div class="role-heading"><span class="avatar">${icon('user')}</span><div class="role-title"><h2>${esc(item.name)}</h2><p>${selected.length} 个账号 · ${item.family?'已获得角色授权':'单账号授权'}</p></div><span class="role-tag">${item.family?'角色':'兼容授权'}</span><button class="icon-button" data-action="more" data-role="${esc(item.key)}" aria-label="${esc(item.name)}更多操作">${icon('more')}</button></div>${item.error?`<div class="inline-notice role-error">${icon('info')}<span>${esc(item.error)}</span></div>`:''}<div class="platform-list">${selected.length?selected.map(entry=>renderEntry(entry,item)).join(''):'<p class="compact-note">还没有选择平台，在“管理平台”中添加。</p>'}</div><div class="role-bottom"><div class="role-actions">${btn(icon('sync')+'同步所选平台','sync','primary',`data-role="${esc(item.key)}" ${selected.length?'':'disabled'}`)}${btn('管理平台','manage','tertiary',`data-role="${esc(item.key)}"`)}</div><span class="auto-summary">${icon('sync')}${auto?`自动同步已开启 · ${auto} 个账号`:'自动同步未开启'}</span></div></section>`;}
-function renderEntry(entry,item){const s=entryStatus(entry),color={verified:'green',pending:'blue',new:'blue',login:'amber',permission:'amber'}[s.kind]||'red';return `<div class="platform-row" data-entry="${esc(entryKey(entry))}">${logo(entry.account.platform)}<div class="platform-info"><div class="platform-name">${platformName(entry.account.platform)}</div><div class="platform-account">${esc(s.action?s.label:entry.connection?.identityHint||entry.account.label||'首次同步时核对')}</div></div><div class="platform-state"><div class="state-label ${color}-text">${icon(s.kind==='verified'?'checkCircle':s.kind==='pending'?'clock':'info')}${s.label}</div><p>${esc(s.kind==='verified'?formatDate(entry.connection.lastSyncAt)+' · 已验证':s.detail)}</p></div><div class="row-action">${s.action?btn(s.action,'remedy','small tinted',`data-role="${esc(item.key)}" data-entry="${esc(entryKey(entry))}"`):''}</div></div>`;}
-async function refreshActive(){
- if(refreshBusy||!active||document.hidden)return;const address=settings.baseUrl;if(!address)return;refreshBusy=true;connection='checking';render();
- const targets=[...groups.filter(g=>g.baseUrl===address).map(g=>['family:status',{id:g.id}]),...legacy.filter(i=>i.baseUrl===address).map(i=>['status',{id:i.id}])];
- try{const results=await Promise.allSettled(targets.map(([action,args])=>call(action,args)));if(settings.baseUrl!==address)return;connection=!results.length?'saved':results.some(r=>r.status==='fulfilled')?'online':results.some(r=>errorKind(r.reason)==='network')?'offline':'saved';await loadLocal();}finally{refreshBusy=false;}
+function entryAttributes(entry,item){
+  return `data-entry="${esc(entryKey(entry))}"${item ? ` data-role="${esc(item.key)}"` : ''}`;
+}
+function renderEntry(entry,item){
+  const s=entryStatus(entry), color={verified:'green',pending:'blue',new:'blue',login:'amber',permission:'amber',verify:'amber'}[s.kind]||'red';
+  const attrs=entryAttributes(entry,item);
+  const account=s.action ? s.label : entry.connection?.identityHint||entry.account.label||'首次同步时核对';
+  const stateIcon=icon(s.kind==='verified'?'checkCircle':s.kind==='pending'?'clock':'info');
+  return `<div class="platform-row" data-entry="${esc(entryKey(entry))}">${logo(entry.account.platform)}
+    <div class="platform-info"><div class="platform-name">${platformName(entry.account.platform)}</div>
+    <div class="platform-account">${esc(account)}</div></div>
+    <div class="platform-state"><div class="state-label ${color}-text">${stateIcon}${s.label}</div><p>${esc(s.detail)}</p></div>
+    <div class="row-action">${s.action ? btn(s.action,'remedy','small tinted',attrs) : ''}
+    ${s.kind==='verify' ? btn('打开登录','open-login','small tertiary',attrs) : ''}</div></div>`;
+}
+function statusTargets(address,verification,onlyVerification){
+  const targeted=new Map();
+  for(const {entry} of verification){
+    if(entry.baseUrl === address) targeted.set(`${entry.family}/${entry.id}`,{id:entry.id,family:!!entry.family});
+  }
+  if(!onlyVerification){
+    for(const group of groups) if(group.baseUrl === address) targeted.set(`true/${group.id}`,{id:group.id,family:true});
+    for(const item of legacy) if(item.baseUrl === address) targeted.set(`false/${item.id}`,{id:item.id,family:false});
+  }
+  return [...targeted.values()];
+}
+async function refreshActive(verification){
+  if(refreshBusy||!active||document.hidden)return;
+  const address=settings.baseUrl;if(!address)return;
+  refreshBusy=true;
+  if(!verification){connection='checking';render();}
+  const snapshots=[...(verification || (mode==='flow' && !flow.running ? flow.state?.results : null) || [])];
+  const targets=statusTargets(address,snapshots,!!verification);
+  const receive=(scope,status,error)=>{
+    if(active&&mode==='flow'&&settings.baseUrl===address) flow.updateVerification(snapshots,{...scope,baseUrl:address},status,error);
+  };
+  try{
+    const results=await Promise.allSettled(targets.map(async scope=>{
+      try{
+        const status=await call(entryAction(scope,'status'),{id:scope.id});
+        receive(scope,status);
+      }catch(error){
+        receive(scope,null,error);
+        throw error;
+      }
+    }));
+    if(!active||settings.baseUrl!==address)return;
+    if(!verification){
+      connection=!results.length?'saved':results.some(r=>r.status==='fulfilled')?'online'
+        :results.some(r=>errorKind(r.reason)==='network')?'offline':'saved';
+    }
+    await loadLocal();
+  }finally{refreshBusy=false;}
+}
+function stopVerification(){
+  clearTimeout(verificationTimer);verificationTimer=undefined;verificationState=undefined;verificationChecks=0;
+}
+function scheduleVerification(state){
+  if(state!==verificationState||['checking','syncing'].includes(state.phase)){
+    stopVerification();verificationState=state;
+  }
+  if(!active||mode!=='flow'||document.hidden||verificationTimer||verificationChecks>=verificationDelays.length||flow.running)return;
+  if(!state.results.some(result=>result.verification?.watch))return;
+  verificationTimer=setTimeout(async()=>{
+    verificationTimer=undefined;
+    if(!active||mode!=='flow'||document.hidden||flow.state!==state||flow.running)return;
+    if(!refreshBusy){
+      verificationChecks++;
+      await refreshActive(state.results.filter(result=>result.verification?.watch)).catch(()=>{});
+    }
+    if(flow.state===state)scheduleVerification(state);
+  },verificationDelays[verificationChecks]);
 }
 function chooser(){if(!settings.baseUrl)return addressView();shell('chooser','添加授权',title('选择连接方式','两种方式，同一个目的地。')+mini()+`<div class="choice-list"><button class="choice" data-action="bind"><span class="choice-icon">${icon('link')}</span><span class="choice-copy"><strong>绑定后台</strong><small>已有配对信息，直接连接角色</small></span>${icon('chevron')}</button><button class="choice" data-action="reverse"><span class="choice-icon reverse">${icon('reverse')}</span><span class="choice-copy"><strong>反向授权</strong><small>从这里发起，由后台选择角色并批准</small></span>${icon('chevron')}</button></div><p class="compact-note center">后台地址会自动沿用，无需重复填写。</p>`);}
 function addressView(){shell('address','后台设置',title(settings.baseUrl?'你的后台，已记住。':'先连接你的后台。','两种授权方式共用这个地址。')+`<label class="form-label" for="backend-address">后台 HTTPS 地址</label><input type="url" id="backend-address" value="${esc(settings.baseUrl)}" placeholder="https://你的后台地址" autocomplete="off"><p class="input-hint">新地址会独立保存，原有角色授权仍保留。暂时离线也不会清除配置。</p><div class="dialog-actions">${btn('取消','close','tertiary')}${btn('保存地址','save-address')}</div>`);}
@@ -54,14 +126,59 @@ function selectView(reverse=false){
 }
 function waitingView(){if(!pending)return chooser();const expired=pending.expiresAt<=Date.now();shell('waiting','反向授权',`<div class="status-hero"><div class="status-orb ${expired?'warning':''}">${icon(expired?'clock':'cloud')}</div>${title(expired?'申请已过期。':'等待后台授权。',expired?'后台地址已保留，可重新选择平台发起申请。':'请在后台选择或新建角色，然后批准本次申请。')}</div><div class="wait-progress">${expired?icon('info'):'<span class="spinner"></span>'}<span>${expired?'本次申请已过期':'等待管理员批准'}</span><small>有效至 ${formatDate(pending.expiresAt)}</small></div>${mini(pending.baseUrl)}<p class="compact-note">已选择 ${pending.platforms.map(platformName).join('、')}。未登录的平台可在授权后补充。</p><details class="details"><summary>申请详情</summary><p>申请码：${esc(pending.code)}<br>批准前不会发送平台 Cookie。</p></details><div class="dialog-actions spread">${btn('取消申请','cancel-request','tertiary')}${expired?btn('重新申请','restart-request'):btn('打开后台'+icon('external'),'open-request')}</div>`);}
 function manageView(){const current=role();if(!current)return;shell('manage','平台管理',title('按你的习惯，同步。','选择本次同步的平台，按需开启后续自动同步。')+target(current.name)+`<div class="manage-head"><span>平台 / 账号</span><span class="head-right"><span>同步</span><span>自动同步</span></span></div>`+current.entries.map(entry=>`<div class="manage-row">${logo(entry.account.platform)}<span class="platform-info"><span class="platform-name">${platformName(entry.account.platform)}</span><span class="platform-account" style="display:block">${esc(entry.connection?.identityHint||entry.account.label)}</span></span><label class="select-check"><input type="checkbox" name="selected" value="${esc(entryKey(entry))}" data-platform="${entry.account.platform}" aria-label="同步${platformName(entry.account.platform)} ${esc(entry.account.label)}" ${entry.selected?'checked':''}></label><label class="switch"><input type="checkbox" role="switch" name="auto" value="${esc(entryKey(entry))}" aria-label="自动同步${platformName(entry.account.platform)} ${esc(entry.account.label)}" ${entry.auto?'checked':''} ${entry.selected&&entry.connection?.identityBound?'':'disabled'}><i></i></label></div>`).join('')+`<p class="compact-note">首次账号需要先核对再开启自动同步。浏览器退出或休眠时会延迟同步；验证码和扫码仍需你完成。</p><div class="dialog-actions">${btn('取消','close','tertiary')}${btn('保存设置','save-platforms')}</div>`);}
-function resultAction(result){const label={login:'去登录',permission:'授予权限',conflict:'查看账号',authorization:'重新授权',network:'重试',check:'重新检查',error:'查看详情'}[errorKind(result.error)];return btn(label,'result-remedy','small tinted',`data-entry="${esc(entryKey(result.entry))}"`);}
+function resultAction(result){
+  const label=result.verification?.action||{
+    login:'去登录',permission:'授予权限',conflict:'查看账号',authorization:'重新授权',network:'重试',check:'重新检查',error:'查看详情',
+  }[errorKind(result.error||{})];
+  return btn(label,'result-remedy','small tinted',entryAttributes(result.entry));
+}
+function confirmationRow({entry,confirmation}){
+  return `<div class="account-row">${logo(entry.account.platform)}<div class="platform-info">
+    <strong>${platformName(entry.account.platform)}</strong><p>${esc(confirmation.identityHint)}</p></div>
+    <span class="subtle-tag">首次核对</span></div>`;
+}
+function resultRow(result){
+  const {entry,error,verification}=result;
+  const label=verification?.label||{
+    login:'需要登录',permission:'需要授权',conflict:'账号不匹配',authorization:'授权已失效',network:'连接失败',
+  }[errorKind(error||{})]||'需要重新检查';
+  const detail=verification?.detail ? `<p>${esc(verification.detail)}</p>` : '';
+  const diagnostic=error ? `<details class="details"><summary>查看诊断</summary><p class="diagnostic">${esc(error.message)}</p></details>` : '';
+  const action=result.status==='verified' ? `<span class="result-check">${icon('checkCircle')}</span>`
+    : error||verification?.action ? resultAction(result) : '';
+  const login=verification?.login
+    ? btn('打开登录','open-login','small tertiary',entryAttributes(entry)) : '';
+  return `<div class="account-row" ${entryAttributes(entry)}>${logo(entry.account.platform)}<div class="platform-info">
+    <strong>${platformName(entry.account.platform)}</strong><p>${esc(label)}</p>${detail}${diagnostic}</div>
+    ${login ? `<div>${action}${login}</div>` : action}</div>`;
+}
 function flowView(state){
- if(!state||!active)return;
- if(pendingLogin&&state.results.some(r=>entryKey(r.entry)===entryKey(pendingLogin.entry)&&['confirm','synced'].includes(r.status))){pendingLogin=null;clearTimeout(loginTimer);}
- const confirmations=state.results.filter(r=>r.status==='confirm'),completed=state.results.filter(r=>r.status==='synced').length,checking=['checking','syncing'].includes(state.phase);
- const label=checking?(state.phase==='checking'?'正在检查并同步。':'正在同步所选平台。'):confirmations.length?'确认一次，安心同步。':completed?`已同步 ${completed} 个平台。`:'还有平台需要处理。';
- const description=checking?'各平台独立处理，缺少登录可以稍后补充。':confirmations.length?'请确认这些账号属于目标角色；已核对过的账号会直接同步。':completed?'登录信息已送达，实际有效性以后台采集验证为准。':'按平台提示继续，其他成功项会保留。';
- shell('flow',confirmations.length?'账号核对':'同步结果',`<div class="status-hero"><div class="status-orb ${!checking&&completed===state.entries.length?'success':''}">${checking?'<span class="spinner"></span>':icon(completed===state.entries.length?'check':'cloud')}</div>${title(label,description)}</div>${target(state.role.name,state.role.baseUrl)}${confirmations.length?`<div id="confirm-accounts">${confirmations.map(result=>`<div class="account-row">${logo(result.entry.account.platform)}<div class="platform-info"><strong>${platformName(result.entry.account.platform)}</strong><p>${esc(result.confirmation.identityHint)}</p></div><span class="subtle-tag">首次核对</span></div>`).join('')}</div>`:''}<div class="result-list" id="results">${state.results.filter(r=>r.status!=='confirm').map(result=>`<div class="account-row" data-entry="${esc(entryKey(result.entry))}">${logo(result.entry.account.platform)}<div class="platform-info"><strong>${platformName(result.entry.account.platform)}</strong><p>${result.status==='synced'?'已同步 · 等待采集验证':esc(({login:'需要登录',permission:'需要授权',conflict:'账号不匹配',authorization:'授权已失效',network:'连接失败'})[errorKind(result.error)]||'需要重新检查')}</p>${result.error?`<details class="details"><summary>查看诊断</summary><p class="diagnostic">${esc(result.error.message)}</p></details>`:''}</div>${result.status==='synced'?`<span class="result-check">${icon('checkCircle')}</span>`:resultAction(result)}</div>`).join('')}</div><div class="dialog-actions">${btn(checking?'取消本次同步':'完成','close',confirmations.length?'tertiary':'secondary')}${!checking&&confirmations.length?btn(`确认并同步 ${confirmations.length} 个平台`,'confirm-sync'):''}</div>`);
+  if(!state||!active)return;
+  if(pendingLogin && state.results.some(r=>entryKey(r.entry)===entryKey(pendingLogin.entry)&&(r.status==='confirm'||r.verification))){
+    pendingLogin=null;clearTimeout(loginTimer);
+  }
+  const confirmations=state.results.filter(r=>r.status==='confirm');
+  const verified=state.results.filter(r=>r.status==='verified').length;
+  const waiting=state.results.some(r=>['awaiting','synced'].includes(r.status));
+  const checking=['checking','syncing'].includes(state.phase);
+  const complete=verified===state.entries.length;
+  const review=state.results.some(r=>r.status==='error'||r.status==='unverified');
+  const label=checking ? (state.phase==='checking'?'正在检查并同步。':'正在同步所选平台。')
+    : confirmations.length?'确认一次，安心同步。':complete?`${verified} 个平台最近采集成功。`
+      : review?'还有平台需要处理。':'等待后台验证。';
+  const description=checking?'各平台独立处理，缺少登录可以稍后补充。'
+    : confirmations.length?'请确认这些账号属于目标角色；已核对过的账号会直接提交同步。'
+      : waiting?'登录信息提交后，实际有效性以后台验证结果为准。':review?'请按各平台的提示继续。':'';
+  const header=description ? title(label,description) : `<h2 id="dialog-title" tabindex="-1">${label}</h2>`;
+  const first=confirmations.length ? `<div id="confirm-accounts">${confirmations.map(confirmationRow).join('')}</div>` : '';
+  const results=state.results.filter(r=>r.status!=='confirm').map(resultRow).join('');
+  const checkButton=!checking&&confirmations.length ? btn(`确认并同步 ${confirmations.length} 个平台`,'confirm-sync') : '';
+  shell('flow',confirmations.length?'账号核对':'同步结果',`<div class="status-hero">
+    <div class="status-orb ${!checking&&complete?'success':''}">
+    ${checking?'<span class="spinner"></span>':icon(complete?'check':'cloud')}</div>${header}</div>
+    ${target(state.role.name,state.role.baseUrl)}${first}<div class="result-list" id="results">${results}</div>
+    <div class="dialog-actions">${btn(checking?'取消本次同步':'完成','close',confirmations.length?'tertiary':'secondary')}${checkButton}</div>`);
+  scheduleVerification(state);
 }
 const flow=createSyncFlow({call,changed:flowView,refresh:loadLocal});
 function settingsView(){shell('settings','取件助手',title('设置','常用的保持简单，更多的留在这里。')+`<section class="settings-section"><h3>连接</h3><div class="settings-group"><button class="setting-row" data-action="address">${icon('cloud')}<span class="setting-copy">后台地址<small>${esc(settings.baseUrl||'尚未设置')}</small></span>${icon('chevron')}</button><button class="setting-row" data-action="name">${icon('monitor')}<span class="setting-copy">浏览器名称</span><span>${esc(settings.name)}</span>${icon('chevron')}</button></div></section><section class="settings-section"><h3>版本与更新</h3><div class="settings-group"><button class="setting-row" data-action="update">${icon('download')}<span class="setting-copy">本地覆盖更新<small>保留当前目录和授权设置</small></span><span>${esc(version)}</span>${icon('chevron')}</button></div></section><section class="settings-section"><h3>帮助</h3><div class="settings-group"><button class="setting-row" data-action="refresh">${icon('sync')}<span class="setting-copy">刷新后台状态</span>${icon('chevron')}</button><button class="setting-row" data-action="diagnostics">${icon('info')}<span class="setting-copy">连接诊断</span>${icon('chevron')}</button></div></section><div class="dialog-actions">${btn('完成','close')}</div>`);}
@@ -133,10 +250,15 @@ document.addEventListener('click',event=>{
  if(action==='sync'){const current=role(),entries=current.entries.filter(item=>item.selected),epoch=modalVersion,permission=permissions(entries.map(item=>item.account.platform));void run(async()=>{await requirePermission(permission);if(!active||epoch!==modalVersion)return;await flow.start(current,entries);});return;}
  if(action==='confirm-sync'){void run(()=>flow.confirm());return;}
  if(action==='result-remedy'||action==='remedy'){
-  if(!entry)return;const error=flow.state?.results.find(result=>entryKey(result.entry)===entryKey(entry))?.error||entry;
-  const kind=errorKind(error.error||error.message?error:{code:entryStatus(entry).kind==='login'?'LOGIN_REQUIRED':''});
-  if(kind==='login'){loginView(entry);return;}if(kind==='authorization'){close();chooser();return;}if(kind==='conflict'||kind==='error'){detailsView(entry,error);return;}
-  const epoch=modalVersion,permission=permissions([entry.account.platform],entry.baseUrl);void run(async()=>{await requirePermission(permission);if(!active||epoch!==modalVersion)return;await retryEntry(entry);});return;
+   if(!entry)return;
+   const result=action==='result-remedy'&&flow.state?.results.find(result=>entryKey(result.entry)===entryKey(entry));
+   const error=result?.error||entry;
+   const kind=result?.verification ? 'check' : result?.error ? errorKind(error) : entryStatus(entry).kind;
+   if(kind==='login'){loginView(entry);return;}
+   if(kind==='authorization'){close();chooser();return;}
+   if(kind==='conflict'||kind==='error'){detailsView(entry,error);return;}
+   const epoch=modalVersion,permission=permissions([entry.account.platform],entry.baseUrl);
+   void run(async()=>{await requirePermission(permission);if(!active||epoch!==modalVersion)return;await retryEntry(entry);});return;
  }
  if(action==='open-login'){if(!entry)return;if(mode!=='login')loginView(entry);void run(()=>call(entryAction(entry,'login'),entryArgs(entry)));return;}
  if(action==='retry-entry'){if(!entry)return;const epoch=modalVersion,permission=permissions([entry.account.platform],entry.baseUrl);void run(async()=>{await requirePermission(permission);if(!active||epoch!==modalVersion)return;await retryEntry(entry);});return;}
@@ -149,8 +271,14 @@ document.addEventListener('change',event=>{
  if(event.target.name==='selected'){if(event.target.checked)for(const input of content.querySelectorAll('[name=selected]'))if(input!==event.target&&input.dataset.platform===event.target.dataset.platform)input.checked=false;for(const input of content.querySelectorAll('[name=selected]')){const toggle=[...content.querySelectorAll('[name=auto]')].find(el=>el.value===input.value),entry=findEntry(input.value);toggle.disabled=!input.checked||!entry?.connection?.identityBound;if(!input.checked)toggle.checked=false;}}
 });
 window.addEventListener('focus',()=>{autoRecheck();if(pending)void poll();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(pollTimer);clearTimeout(loginTimer);}else{autoRecheck();void poll();}});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){clearTimeout(pollTimer);clearTimeout(loginTimer);clearTimeout(verificationTimer);verificationTimer=undefined;}
+ else{autoRecheck();void poll();if(flow.state)scheduleVerification(flow.state);}
+});
 chrome.cookies.onChanged.addListener(({cookie})=>{if(pendingLogin&&cookie.storeId==='0'&&!cookie.partitionKey&&platformForDomain(cookie.domain).includes(pendingLogin.entry.account.platform))autoRecheck();});
-window.addEventListener('pagehide',()=>{active=false;modalVersion++;clearTimeout(pollTimer);clearTimeout(loginTimer);clearInterval(refreshTimer);void flow.cancel().catch(()=>{});});
+window.addEventListener('pagehide',()=>{
+ active=false;modalVersion++;clearTimeout(pollTimer);clearTimeout(loginTimer);clearInterval(refreshTimer);stopVerification();
+ void flow.cancel().catch(()=>{});
+});
 $('brand-icon').innerHTML=icon('package');$('settings-icon').innerHTML=icon('settings');$('shield-icon').innerHTML=icon('shield');
 void(async()=>{try{await loadLocal();void refreshActive();if(pending){waitingView();void poll();}refreshTimer=setInterval(()=>{if(!busy&&!flow.running)void refreshActive();},60000);}catch(error){notice(textError(error),true);$('main').innerHTML='<p class="boot">本机配置读取失败，请重新打开插件。</p>';}})();

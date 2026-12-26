@@ -3215,19 +3215,19 @@
       "source": "cookie-extension/background.mjs",
       "target": "cookie-extension/background.mjs",
       "kind": "text",
-      "sha256": "77c9b2028c302204a78614ec9deaf80c8bcb2200147e01b81440a8c627d1020b"
+      "sha256": "a2e6e52c9e5769675e7089ee099a633183915c47404287553f09c41575e7a247"
     },
     {
       "source": "cookie-extension/core.mjs",
       "target": "cookie-extension/core.mjs",
       "kind": "text",
-      "sha256": "da558c00a238eecb0f15414919f37725c3a8600c7ab3570af40b238aaf4a715a"
+      "sha256": "6d1608f73593dd9f88920937508c1d800b51b9c4ac115f9ceeb5f1613e882b09"
     },
     {
       "source": "cookie-extension/family.mjs",
       "target": "cookie-extension/family.mjs",
       "kind": "text",
-      "sha256": "5679ec3a79ca5a4ba7c4f46c20d6c4e8506c7a6c968c446cee733b4b681839f1"
+      "sha256": "7bcf127bcff6bc7b928a35a54573f686148246543b4ad24453424161635cde8e"
     },
     {
       "source": "cookie-extension/icons.mjs",
@@ -3239,19 +3239,19 @@
       "source": "cookie-extension/manifest.json",
       "target": "cookie-extension/manifest.json",
       "kind": "text",
-      "sha256": "ef22bfdd5fd44ad24ccf5768d3321f51b7856a94914aa458321a5779d56bbb98"
+      "sha256": "42b39618b157cbd9904fae1651b5ee2de7edf597bc181239759127158dff8f4e"
     },
     {
       "source": "cookie-extension/options-model.mjs",
       "target": "cookie-extension/options-model.mjs",
       "kind": "text",
-      "sha256": "d59fc2c2bf48cead39b97ef73cffa6594f77e925ae7d4509f1e08d232b7e3558"
+      "sha256": "4b0cf837db4d7525d6f879384adb17b23c2bf06cee17a312b271d7d89bfc21fc"
     },
     {
       "source": "cookie-extension/options.css",
       "target": "cookie-extension/options.css",
       "kind": "text",
-      "sha256": "49fe7275ab8dae9d9b09702c5cc12ba4c68bd0bf4117ed0fa7d268dd806210d2"
+      "sha256": "c30e368432220ecdbf2a288759d0806a10273793ed97b42ff52b4b6ecc22908c"
     },
     {
       "source": "cookie-extension/options.html",
@@ -3263,13 +3263,13 @@
       "source": "cookie-extension/options.mjs",
       "target": "cookie-extension/options.mjs",
       "kind": "text",
-      "sha256": "3c380138c9f15923a784088b0fff29b4989e9ac84faeb5b323824738f9f46eeb"
+      "sha256": "caac7b492e9559a295aa55b2ffe9ff18bc42b82d48fd883593ef3503d11a63fb"
     },
     {
       "source": "cookie-extension/README.md",
       "target": "cookie-extension/README.md",
       "kind": "text",
-      "sha256": "7b65a0af101aa2f1379177264b4abfe181672897b309fe56b6d1fbea55eb73d6"
+      "sha256": "83c860eeffd033f35fde2e95c35cecb397377fbd26db8e23b73c35140ad33904"
     },
     {
       "source": "cookie-extension/settings.mjs",
@@ -3281,7 +3281,7 @@
       "source": "cookie-extension/sync-flow.mjs",
       "target": "cookie-extension/sync-flow.mjs",
       "kind": "text",
-      "sha256": "2ac5b44089b988f7d947a5e8c5eef472a40144633c8ba4e7cdbc897fd1c626e3"
+      "sha256": "198f2dba4db78dd1777e146d3e299b650687175662ce9eefae4f5564a7820918"
     },
     {
       "source": "docs/shared-sources.md",

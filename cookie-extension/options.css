@@ -91,7 +91,7 @@ h1, h2, h3 { font-weight: 600; }
 .button.secondary:hover:not(:disabled) { background: #e7ebf0; }
 .button.tertiary { color: #667182; background: transparent; }
 .button.tertiary:hover { background: #f1f4f7; }
-.button.small { min-height: 32px; padding: 0 13px; border-radius: 8px; font-size: 11px; }
+.button.small { min-height: 44px; padding: 0 13px; border-radius: 8px; font-size: 11px; }
 .button.tinted { color: var(--blue); background: #eef5ff; }
 .button.tinted:hover { background: #e1edff; }
 .button.danger { color: var(--red); background: #fff0ef; }

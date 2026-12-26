@@ -1,4 +1,5 @@
-import { PLATFORMS, baseOrigin, readCookieHeader, platformForDomain, digest, apiRequest, problem, errorText } from './core.mjs';
+import { PLATFORMS, baseOrigin, readCookieHeader, platformForDomain, digest, apiRequest, problem, errorText,
+  manualVerification, syncOutcome, verificationFields } from './core.mjs';
 import { createFamilySync } from './family.mjs';
 import { createSettings } from './settings.mjs';
 
@@ -54,7 +55,8 @@ function checkAccount(account, platform) {
   if (!account || typeof account.id !== 'string' || !PLATFORMS[account.platform] || (platform && account.platform !== platform)
     || !Number.isSafeInteger(account.credentialVersion)) throw problem('INVALID_RESPONSE');
   return { id: account.id, platform: account.platform, label: String(account.label || '').slice(0, 80), familyId: String(account.familyId || ''),
-    familyName: String(account.familyName || '').slice(0, 80), credentialVersion: account.credentialVersion, status: String(account.status || '') };
+    familyName: String(account.familyName || '').slice(0, 80), credentialVersion: account.credentialVersion,
+    status: String(account.status || ''), ...verificationFields(account) };
 }
 function checkConnection(connection, account) {
   if (!connection || typeof connection.id !== 'string' || connection.accountId !== account.id || connection.platform !== account.platform
@@ -80,11 +82,12 @@ async function readCookie(item) {
   try { return await readCookieHeader(item.account.platform, chrome.cookies, item.storeId, () => allowed(item)); }
   catch (error) { error.platform = item.account.platform; throw error; }
 }
-async function finish(item, cookie, version, confirmationToken) {
+async function finish(item, cookie, currentAccount, confirmation) {
   const hash = await digest(cookie);
   await allowed(item);
   const data = await apiRequest(item.baseUrl, '/v1/cookie-sync/current/cookie', { token: item.token,
-    body: { cookie, expectedCredentialVersion: version, ...(confirmationToken ? { confirmationToken } : {}) } });
+    body: { cookie, expectedCredentialVersion: confirmation ? confirmation.version : currentAccount.credentialVersion,
+      ...manualVerification(currentAccount, item.automatic), ...(confirmation ? { confirmationToken: confirmation.token } : {}) } });
   const account = checkAccount(data.account, item.account.platform), connection = checkConnection(data.connection, account);
   if (data.serviceId !== item.serviceId || connection.id !== item.id || account.id !== item.account.id
     || account.familyId !== item.account.familyId || !connection.identityBound) throw problem('SERVICE_CHANGED');
@@ -92,7 +95,7 @@ async function finish(item, cookie, version, confirmationToken) {
   await mutate(items => { const live = items.find(c => c.id === item.id);
     if (!sameTarget(live, item) || live.consent !== item.consent || live.selected === false) throw problem('REQUEST_CANCELED');
     Object.assign(live, { account, connection, lastDigest: hash, error: '', errorCode: '', errorStatus: null, checkedAt: Date.now() }); });
-  return { changed: data.changed, account, connection };
+  return { ...syncOutcome(data, account), connection };
 }
 async function sync(id, automatic = false, confirmation) {
   if (locks.has(id)) return { pending: true };
@@ -113,7 +116,7 @@ async function sync(id, automatic = false, confirmation) {
       if (!await updateCurrent(item, { error: '', errorCode: '', errorStatus: null, checkedAt: Date.now() })) throw problem('REQUEST_CANCELED');
       return { changed: false };
     }
-    return await finish(item, cookie, confirmation ? confirmation.version : state.account.credentialVersion, confirmation?.token);
+    return await finish(item, cookie, state.account, confirmation);
   } catch (error) {
     if (item) await updateCurrent(item, { ...errorState(error), ...(error.status === 401 ? { auto: false } : {}) }); throw error;
   } finally { locks.delete(id); }

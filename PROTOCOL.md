@@ -287,10 +287,12 @@ App不再保存独立渠道选择，不采用列表第一项或本机旧密钥�
 | POST /v1/cookie-sync/connections | 公开限频；`{code,name}` → `{token,connection,account,serviceId}` |
 | GET /v1/cookie-sync/current | 插件 Bearer token；`{connection,account,serviceId}` |
 | POST /v1/cookie-sync/current/preview | 插件；`{cookie}` → `{confirmationToken,identityHint,account,expiresAt}` |
-| POST /v1/cookie-sync/current/cookie | 插件；`{cookie,expectedCredentialVersion,confirmationToken?}` → `{changed,connection,account,serviceId,job?}` |
+| POST /v1/cookie-sync/current/cookie | 插件；`{cookie,expectedCredentialVersion,confirmationToken?,recheckLogin?}` → `{changed,connection,account,serviceId,job?,retryAt?}` |
 | DELETE /v1/cookie-sync/current | 插件；`{revoked:true}` |
 
-`account` 仅含 `{id,platform,label,familyId,familyName,credentialVersion,status}`；`connection` 仅含 `{id,name,platform,accountId,createdAt,expiresAt,revokedAt,lastSyncAt,identityBound,identityHint}`。未撤权的 `revokedAt` 为 null、尚未同步的 `lastSyncAt` 为 0。所有响应 `Cache-Control:no-store`，不返回 Cookie、内部身份摘要或已签发的 token；只有兑换成功响应返回一次新 token。名称和角色显示文本不能作为平台账号身份依据。
+`account` 仅含 `{id,platform,label,familyId,familyName,credentialVersion,status,enabled,verificationState?,recheckLogin?}`。
+`connection` 仅含 `{id,name,platform,accountId,createdAt,expiresAt,revokedAt,lastSyncAt,identityBound,identityHint}`。
+未撤权的 `revokedAt` 为 null、尚未同步的 `lastSyncAt` 为 0。所有响应 `Cache-Control:no-store`，不返回 Cookie、内部身份摘要或已签发的 token；只有兑换成功响应返回一次新 token。名称和角色显示文本不能作为平台账号身份依据。
 
 配对码为 `CS-` 加 43 个 base64url 字符（256 位随机量），有效十分钟，服务端只保存 SHA-256；同账号重新生成码使旧码失效。配对码绑定创建时账号、角色和凭据版本，兑换时重新校验并在事务内单次消耗。预检和兑换共享真实连接 IP 十分钟十次、全局一百次的限频，不信任 `X-Forwarded-For`。管理员每账号十分钟最多生成十次。未过期配对码最多一千条，过期即清理。
 
@@ -304,7 +306,7 @@ App不再保存独立渠道选择，不采用列表第一项或本机旧密钥�
 
 `expectedCredentialVersion` 为必填正安全整数，过期版本返回 `409 COOKIE_CREDENTIAL_CONFLICT`，保留原凭据。首次无有效确认返回 `409 COOKIE_CONFIRMATION_REQUIRED`；身份不一致为 `409 COOKIE_IDENTITY_MISMATCH`，已有后台身份异常为 `409 COOKIE_BACKEND_IDENTITY_INVALID`；已绑定身份相符但后台身份丢失也返回后者，必须重新配对并明确确认，不能自动解除绑定。身份缺失、冲突和缺少登录字段分别为 `400 COOKIE_IDENTITY_REQUIRED/COOKIE_IDENTITY_AMBIGUOUS/COOKIE_LOGIN_REQUIRED`；授权过期或撤销为 `401 COOKIE_SYNC_UNAUTHORIZED`；码失效为 `400 COOKIE_PAIRING_INVALID`。
 
-完全相同的 Cookie 返回 `changed:false`，不增加凭据版本、不采集，可更新 `lastSyncAt`。
+完全相同的 Cookie 返回 `changed:false`，不增加凭据版本，默认不采集，可更新 `lastSyncAt`。该时间代表提交，不代表验证成功。
 变化通过身份校验后使用原 AES-GCM 加密存储，增加 `credentialVersion`，保留 `lastAttemptAt/nextSyncAt`。
 `changed:true` 表示保存了新内容。已绑定账号仅普通字段变化时，保留登录状态、当前采集和排队计划，旧采集不能覆盖更新的浏览器凭据。
 登录字段按平台比较，京东为 `thor` 和 `light_key`，拼多多为 `PDDAccessToken`，淘宝为 `cookie2`。字段增删或值变化会使旧采集结果失效。
@@ -312,6 +314,13 @@ App不再保存独立渠道选择，不采用列表第一项或本机旧密钥�
 健康账号在空闲时更新登录字段会等到下一个计划。排队中的任务复用最新凭据并清除旧检查点。
 运行中更换登录信息时，旧采集结束后再次核对授权和采集版本，再申请一轮。撤权、转组或关闭服务会取消尚未提交的后续请求。
 停用账号不会被启用，五分钟采集冷却仍生效。每授权一分钟最多六次变化写入、一百二十次接口请求，预览最多二十次，限频失败保留原 Cookie。
+
+后台 3.2.21 起，已启用的淘宝账号处于登录失效或当前整轮采集因上游格式、接口、拒绝访问、限流失败时，可返回 `account.recheckLogin:true`。
+仅在用户主动同步且当次查询明确返回此能力时，单账号或角色下已有账号的写入可带布尔 `recheckLogin:true`；自动同步、首次建号和旧后台省略。
+确认、归属、版本、授权及身份校验不变。若登录字段更新已触发任务则不重复申请。否则即使内容未变也可复用增量采集复验一次。
+复验受冷却、跨平台间隔、夜间静默、平台暂停和每日额度限制。顶层 `retryAt` 为未入队时可再次手动尝试的时间（毫秒），不同于排队任务的 `job.retryAt`。
+当次账号版本有整轮任务时，`account.verificationState` 是 `queued` 或 `running`，优先于单笔更新产生的 `status:ok`。
+客户端只读检查原授权的同一账号，排队、运行中、停用及失败都不能显示验证通过。没有复验能力的旧服务可在后台手动采集。
 
 ### 角色级浏览器授权
 

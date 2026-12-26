@@ -44,6 +44,33 @@ export function errorKind(error = {}) {
   if (/无法连接后台/.test(text)) return 'network';
   return 'error';
 }
+export function syncVerification({account, jobState, retryAt, submittedAt} = {}) {
+  const status = account?.status;
+  const processing = status === 'syncing' || ['queued', 'running', 'syncing'].some(state => state === jobState || state === account?.verificationState);
+  const scheduled = Number.isFinite(retryAt) && retryAt > 0 ? formatDate(retryAt) : '';
+  const retry = scheduled ? `可在 ${scheduled} 后重新检查。` : '';
+  if (account?.enabled === false || status === 'disabled' || jobState === 'disabled') {
+    return {status:'unverified', label:'后台账号已停用', detail:'请查看后台账号状态。'};
+  }
+  if (!processing && (jobState === 'cooldown' || retry && !jobState)) {
+    return {status:'unverified', label:'登录验证暂未开始', detail:retry || '请稍后重新检查。', action:'重新检查', login:status==='expired'};
+  }
+  if (!processing && (status === 'expired' || jobState === 'expired')) {
+    const detail = account?.recheckLogin ? '请重新检查，或打开平台登录。' : '若网页已登录，可在后台手动采集。';
+    return {status:'unverified', label:'登录验证未通过', detail, action:account?.recheckLogin ? '重新检查' : '', login:true};
+  }
+  if (!processing && (status === 'error' || jobState === 'error')) {
+    const detail = retry || (account?.recheckLogin ? '可重新检查登录验证。' : '可在后台手动采集或查看失败详情。');
+    return {status:'unverified', label:'后台验证失败', detail, action:account?.recheckLogin ? '重新检查' : ''};
+  }
+  if (status === 'ok' && !processing) {
+    const detail = submittedAt ? `登录信息提交于 ${formatDate(submittedAt)}。` : '';
+    return {status:'verified', label:'后台最近采集成功', detail};
+  }
+  const detail = scheduled ? `后台预计 ${scheduled} 后开始验证。` : processing ? '后台正在验证登录状态。' : '登录信息已提交，等待后台验证。';
+  return {status:status || processing ? 'awaiting' : 'synced', label:'等待后台验证', detail, watch:true};
+}
+
 export function entryStatus(entry) {
   if (entry.connection?.expiresAt && entry.connection.expiresAt <= Date.now()) return {kind:'authorization',label:'授权已失效',detail:'请重新授权',action:'重新授权'};
   if (entry.error) {
@@ -51,12 +78,22 @@ export function entryStatus(entry) {
     const states={login:['需要登录','去登录'],permission:['需要授权','授予权限'],conflict:['账号不匹配','查看账号'],authorization:['授权已失效','重新授权'],network:['连接失败','重试'],check:['需要重新核对','重新检查'],error:['同步未完成','查看详情']};
     return {kind,label:states[kind][0],detail:entry.error.split('\n')[0],action:states[kind][1]};
   }
-  if (entry.account.status === 'expired') return {kind:'login',label:'登录已失效',detail:'后台验证未通过',action:'去登录'};
+  if (entry.account.enabled === false || entry.account.status === 'disabled') {
+    return {kind:'error',label:'后台账号已停用',detail:'请查看后台账号状态',action:'查看详情'};
+  }
+  const account=entry.account;
+  const verification=syncVerification({account,submittedAt:entry.connection?.lastSyncAt});
+  if (verification.watch && account.verificationState) return {kind:'pending',label:verification.label,detail:verification.detail};
+  const canVerify=account.platform === 'taobao' && account.recheckLogin && entry.selected && entry.connection?.identityBound;
+  if (canVerify && ['expired','error'].includes(account.status)) {
+    return {kind:'verify',label:verification.label,detail:verification.detail,action:'重新验证'};
+  }
+  if (account.status === 'expired') return {kind:'login',label:verification.label,detail:verification.detail,action:'去登录'};
   if (entry.unconfigured || !entry.connection?.identityBound) return {kind:'new',label:'等待首次核对',detail:'同步时确认账号归属'};
   if (entry.connection.lastSyncAt) {
-    if (entry.account.status === 'ok') return {kind:'verified',label:'已同步',detail:'后台最近采集成功'};
-    if (entry.account.status === 'error') return {kind:'error',label:'已同步，采集未完成',detail:'请查看后台采集详情',action:'查看详情'};
-    return {kind:'pending',label:'已同步',detail:entry.account.status === 'syncing' ? '后台正在采集验证' : '等待后台采集验证'};
+    if (verification.status === 'verified') return {kind:'verified',label:verification.label,detail:verification.detail};
+    if (verification.status === 'unverified') return {kind:'error',label:verification.label,detail:verification.detail,action:'查看详情'};
+    return {kind:'pending',label:verification.label,detail:verification.detail};
   }
   return {kind:'new',label:'尚未同步',detail:'点击同步检查登录状态'};
 }

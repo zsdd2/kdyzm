@@ -18,6 +18,42 @@ function taobaoFetch(orders, fieldsById = {}, calls = []) {
   };
 }
 
+test('Taobao separates malformed order responses from expired sessions and platform restrictions', async t => {
+  const now = () => 1793350000000;
+  const success = { ret: ['SUCCESS::调用成功'] };
+  const cases = [
+    ['missing data', () => response(success), 'UPSTREAM_FORMAT'],
+    ['empty data', () => response({ ...success, data: {} }), 'UPSTREAM_FORMAT'],
+    ['expired session', () => response({ ret: ['FAIL_SYS_SESSION_EXPIRED::synthetic'] }), 'ACCOUNT_EXPIRED'],
+    ['expired token', () => response({ ret: ['FAIL_SYS_TOKEN_EXPIRED::synthetic'] }), 'ACCOUNT_EXPIRED'],
+    ['platform block', () => new Response(null, { status: 403 }), 'UPSTREAM_BLOCKED'],
+    ['platform rate limit', () => new Response(null, { status: 429, headers: { 'Retry-After': '60' } }), 'UPSTREAM_RATE_LIMITED'],
+  ];
+  for (const [name, mobileResponse, code] of cases) {
+    await t.test(name, async () => {
+      const regularFetch = taobaoFetch([]);
+      const collect = createCollector({ now, fetchImpl: (url, options) =>
+        new URL(url).searchParams.has('data') ? mobileResponse() : regularFetch(url, options) });
+      await assert.rejects(collect({ platform: 'taobao' }, '_m_h5_tk=TEST_1793350000'), error => {
+        assert.equal(error.code, code);
+        if (code === 'UPSTREAM_RATE_LIMITED') assert.equal(error.retryAfterMs, 60000);
+        return true;
+      });
+    });
+  }
+});
+
+test('Taobao auxiliary pickup lookup with an empty payload keeps a valid empty order list', async () => {
+  const regularFetch = taobaoFetch([]);
+  const collect = createCollector({ now: () => 1793350000000, fetchImpl: (url, options) => options.method === 'POST'
+    ? response({ ret: ['SUCCESS::调用成功'], data: {} })
+    : regularFetch(url, options) });
+  const result = await collect({ platform: 'taobao' }, '_m_h5_tk=TEST_1793350000');
+  assert.deepEqual(result.orders, []);
+  assert.equal(result.collectionCoverage.status, 'complete');
+  assert.ok(result.warnings.includes('订单列表取件码暂不可用，仍保留物流和无码运单'));
+});
+
 test('Taobao coverage separates a complete active-order window from bounded or repeated pages', async () => {
   const waiting = [{ id: 'coverage-order', createTime: Date.now(), extra: { tradeStatus: 'WAIT_SELLER_SEND_GOODS' },
     subOrders: [{ itemInfo: { title: 'Synthetic pending item' } }] }];

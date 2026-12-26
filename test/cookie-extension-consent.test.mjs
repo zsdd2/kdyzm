@@ -42,6 +42,23 @@ async function legacy(t, patch = {}) {
   return { storage, account, connection, requests, reads, alarms, events, call, reloads: () => reloads, intercept: fn => { intercept = fn; } };
 }
 
+test('legacy Taobao sync opts into verification only when advertised and returns sanitized cooldown status', async t => {
+  const s = await legacy(t);
+  s.account.status = 'expired';
+  const legacyResult = await s.call('sync');
+  assert.equal(legacyResult.data.account.status, 'expired');
+  assert.equal(JSON.parse(s.requests.at(-1).body).recheckLogin, undefined);
+  s.account.recheckLogin = true;
+  const retryAt = Date.now() + 300000;
+  s.intercept((url, options) => options.method === 'POST' ? Response.json({
+    account: s.account, connection: s.connection, serviceId: 'a'.repeat(32), changed: false, retryAt, internalOnly: 'ignored'
+  }) : null);
+  const manual = await s.call('sync');
+  assert.equal(JSON.parse(s.requests.at(-1).body).recheckLogin, true);
+  assert.equal(manual.data.retryAt, retryAt);
+  assert.equal(manual.data.internalOnly, undefined);
+});
+
 test('a pending enable cannot undo a later pause or removal, even when server revocation fails', async () => {
   const previousChrome = globalThis.chrome, previousFetch = globalThis.fetch;
   let listener, pending = [];

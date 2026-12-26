@@ -105,6 +105,153 @@ for (const [platform, original] of Object.entries(COOKIES)) {
   });
 }
 
+const recheck = (s, grant, account, cookie = COOKIES[account.platform], recheckLogin = true) =>
+  s.request('/v1/cookie-sync/current/cookie', {
+    method: 'POST', token: grant.token, body: { cookie, expectedCredentialVersion: account.credentialVersion, recheckLogin }
+  });
+
+test('manual Taobao verification uses the current session once and only successful collection clears expiry', async t => {
+  const gate = Promise.withResolvers();
+  t.after(gate.resolve);
+  let calls = 0;
+  const s = await setup(t, { collector: async () => {
+    calls++;
+    if (calls === 1) throw Object.assign(new Error('fixture'), { code: 'ACCOUNT_EXPIRED' });
+    await gate.promise;
+    return { orders: [], shipments: [] };
+  } });
+  const { store, jobs } = s.service;
+  const a = s.account(), grant = await s.bind(a.id);
+  await s.confirm(grant, COOKIES.taobao);
+  store.updateAccount(a.id, { status: 'expired', lastAttemptAt: TIME - 86400000 });
+  const current = await s.request('/v1/cookie-sync/current', { token: grant.token });
+  assert.equal(current.data.account.recheckLogin, true);
+  const first = await recheck(s, grant, a);
+  assert.equal(first.status, 200);
+  assert.equal(first.data.changed, false);
+  assert.equal(first.data.account.status, 'syncing');
+  assert.equal(first.data.account.verificationState, 'running');
+  await Promise.all(jobs.running.values());
+  assert.equal(store.account(a.id).status, 'expired');
+  const cooldown = await recheck(s, grant, a);
+  assert.equal(cooldown.data.retryAt, TIME + 300000);
+  assert.equal(cooldown.data.job, undefined);
+  assert.equal(calls, 1);
+  s.advance(300000);
+  const next = await recheck(s, grant, a, `${COOKIES.taobao}; view=updated`);
+  assert.equal(next.data.changed, true);
+  assert.equal(next.data.job.state, 'running');
+  const live = store.account(a.id);
+  assert.equal(live.status, 'syncing');
+  assert.equal((await recheck(s, grant, live, `${COOKIES.taobao}; view=updated`)).data.job, undefined);
+  gate.resolve();
+  await Promise.all(jobs.running.values());
+  assert.equal(store.account(a.id).status, 'ok');
+  assert.equal(jobs.schedule(a.id).today.routine, 2);
+  assert.equal(calls, 2);
+});
+
+test('a failed Taobao list check can be retried after cooldown without rotating the session', async t => {
+  let calls = 0;
+  const s = await setup(t, { collector: async () => {
+    if (++calls === 1) throw Object.assign(new Error('fixture'), { code: 'UPSTREAM_FORMAT' });
+    return { orders: [], shipments: [] };
+  } });
+  const a = s.account(), grant = await s.bind(a.id);
+  await s.confirm(grant, COOKIES.taobao);
+  const { store, jobs } = s.service;
+  store.updateAccount(a.id, { status: 'expired' });
+  await recheck(s, grant, a);
+  await Promise.all(jobs.running.values());
+  const failed = await recheck(s, grant, a);
+  assert.equal(failed.data.account.status, 'error');
+  assert.equal(failed.data.account.recheckLogin, true);
+  assert.equal(failed.data.retryAt, TIME + 300000);
+  s.advance(300000);
+  await recheck(s, grant, a);
+  await Promise.all(jobs.running.values());
+  assert.equal(store.account(a.id).status, 'ok');
+  assert.equal(calls, 2);
+});
+
+test('renewal enqueues once and a single order result cannot hide the pending account verification', async t => {
+  let calls = 0;
+  const s = await setup(t, { collector: async () => { calls++; return { orders: [], shipments: [] }; } });
+  const a = s.account(), grant = await s.bind(a.id);
+  await s.confirm(grant, COOKIES.taobao);
+  const { store, jobs } = s.service;
+  store.updateAccount(a.id, { status: 'expired', lastAttemptAt: TIME });
+  const renewed = await recheck(s, grant, a, COOKIES.taobao.replace('LOGIN', 'NEW'));
+  assert.equal(renewed.data.job.state, 'queued');
+  store.updateAccount(a.id, { status: 'ok' });
+  const read = async () => (await s.request('/v1/cookie-sync/current', { token: grant.token })).data.account;
+  assert.equal((await read()).verificationState, 'queued');
+  s.advance(300000);
+  jobs.pump(a.id);
+  await Promise.all(jobs.running.values());
+  assert.equal((await read()).verificationState, undefined);
+  assert.equal(calls, 1);
+});
+
+test('manual recheck honors platform isolation, cross-platform spacing and daily routine quota', async t => {
+  const s = await setup(t);
+  const { store, jobs } = s.service;
+  for (const platform of ['pdd', 'jd']) {
+    const a = s.account(platform), grant = await s.bind(a.id);
+    await s.confirm(grant, COOKIES[platform]);
+    store.updateAccount(a.id, { status: 'expired', lastAttemptAt: TIME });
+    assert.equal((await recheck(s, grant, a)).data.job, undefined);
+    assert.equal(jobs.latest(a.id), null);
+  }
+  const a = s.account(), grant = await s.bind(a.id);
+  await s.confirm(grant, COOKIES.taobao);
+  store.updateAccount(a.id, { status: 'expired' });
+  assert.equal((await recheck(s, grant, a)).data.retryAt, TIME + 300000);
+  s.advance(300000);
+  const day = Math.floor((TIME + 300000 + 8 * 3600000) / 86400000);
+  store.db.prepare('INSERT INTO collection_daily VALUES (?,?,18,0)').run(a.id, day);
+  assert.equal((await recheck(s, grant, a)).data.retryAt, (day + 1) * 86400000 - 110 * 60000);
+  assert.equal(jobs.latest(a.id), null);
+});
+
+test('Taobao verification refuses stale, unconfirmed, different or revoked identities and respects disabled accounts', async t => {
+  let calls = 0;
+  const s = await setup(t, { collector: async () => { calls++; return { orders: [], shipments: [] }; } });
+  const a = s.account(), grant = await s.bind(a.id);
+  const { store } = s.service;
+  store.updateAccount(a.id, { status: 'expired' });
+  assert.equal((await recheck(s, grant, a)).data.error.code, 'COOKIE_CONFIRMATION_REQUIRED');
+  await s.confirm(grant, COOKIES.taobao);
+  assert.equal((await recheck(s, grant, { ...a, credentialVersion: 77 })).status, 409);
+  assert.equal((await recheck(s, grant, a, COOKIES.taobao.replace('100123456', '100123457'))).data.error.code, 'COOKIE_IDENTITY_MISMATCH');
+  assert.equal((await recheck(s, grant, a, COOKIES.taobao, 'true')).status, 400);
+  store.updateAccount(a.id, { enabled: false });
+  assert.equal((await recheck(s, grant, a)).data.account.enabled, false);
+  await s.request('/v1/cookie-sync/current', { method: 'DELETE', token: grant.token });
+  assert.equal((await recheck(s, grant, a)).status, 401);
+  assert.equal(store.account(a.id).status, 'expired');
+  assert.equal(calls, 0);
+});
+
+test('expired Taobao checks respect quiet hours and platform pauses without scheduling an unattended retry', async t => {
+  let clock = Date.parse('2026-12-26T03:16:00+08:00'), calls = 0;
+  const s = await setup(t, { now: () => clock, collector: async () => { calls++; return { orders: [], shipments: [] }; } });
+  const a = s.account(), grant = await s.bind(a.id);
+  await s.confirm(grant, COOKIES.taobao);
+  const { store, jobs } = s.service;
+  store.updateAccount(a.id, { status: 'expired' });
+  const overnight = await recheck(s, grant, a);
+  assert.equal(overnight.data.retryAt, Date.parse('2026-12-26T06:10:00+08:00'));
+  clock = overnight.data.retryAt;
+  store.db.prepare('INSERT INTO collection_pauses VALUES (?,?)').run('taobao', clock + 3600000);
+  assert.equal((await recheck(s, grant, a)).data.retryAt, clock + 3600000);
+  clock += 3600000;
+  jobs.pump(a.id);
+  assert.equal(store.account(a.id).status, 'expired');
+  assert.equal(jobs.running.size, 0);
+  assert.equal(calls, 0);
+});
+
 test('JD switching from dual login fields to one valid field rechecks an expired account', async t => {
   const s = await setup(t), both = `${COOKIES.jd}; light_key=SYNTHETIC-JD-LIGHT`;
   const a = s.account('jd', { cookie: both }), grant = await s.bind(a.id);

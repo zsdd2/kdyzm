@@ -1,4 +1,5 @@
-import { PLATFORMS, baseOrigin, readCookieHeader, digest, apiRequest, problem, errorText } from './core.mjs';
+import { PLATFORMS, baseOrigin, readCookieHeader, digest, apiRequest, problem, errorText,
+  manualVerification, syncOutcome, verificationFields } from './core.mjs';
 
 const KEY = 'familyConnections', PENDING = 'familyRequest', API = '/v1/cookie-sync/families/';
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -6,7 +7,8 @@ function accountValue(value, familyId) {
   if (!value || !safeId(value.id) || value.familyId !== familyId || !PLATFORMS[value.platform]
     || !Number.isSafeInteger(value.credentialVersion)) throw problem('INVALID_RESPONSE');
   return { id: value.id, platform: value.platform, label: String(value.label || '').slice(0, 80), familyId,
-    familyName: String(value.familyName || '').slice(0, 80), credentialVersion: value.credentialVersion, status: String(value.status || '') };
+    familyName: String(value.familyName || '').slice(0, 80), credentialVersion: value.credentialVersion,
+    status: String(value.status || ''), ...verificationFields(value) };
 }
 function connectionValue(value, account) {
   if (value === null) return null;
@@ -180,12 +182,13 @@ export function createFamilySync(initialized) {
       if (automatic && cookieDigest === record.lastDigest) { await updateConsent(ref, consent, { error: '', errorCode: '', errorStatus: null, checkedAt: Date.now() }); return { changed: false }; }
       const data = await apiRequest(owner.baseUrl, endpoint(ref, '/cookie', record), { token: owner.token, body: {
         cookie, expectedCredentialVersion: confirmation ? confirmation.version : fresh.account.credentialVersion,
+        ...manualVerification(fresh.account, automatic),
         ...(confirmation ? { confirmationToken: confirmation.token } : {}) } });
       const updated = validateTarget(data, owner, record, creating);
       if (!updated.connection?.identityBound || (!creating && updated.connection.id !== fresh.connection.id)) throw problem('SERVICE_CHANGED');
       await allowed(ref, consent, automatic);
       await updateConsent(ref, consent, { ...updated, unconfigured: false, lastDigest: cookieDigest, error: '', errorCode: '', errorStatus: null, checkedAt: Date.now() });
-      return { changed: data.changed };
+      return { ...syncOutcome(data, updated.account), connection: updated.connection };
     } catch (error) {
       await mutate(groups => { const live = recordIn(groups, ref);
         if (live && live.consent === consent) Object.assign(live, errorState(error), error.status === 401 ? { auto: false } : {}); });
