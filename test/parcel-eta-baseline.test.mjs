@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { backtestParcelEta } from '../scripts/parcel-eta-baseline.mjs';
+import { summarizeParcelEta } from '../scripts/parcel-eta-observations.mjs';
 
 const base = Date.UTC(2026, 0, 1);
 const at = hours => base + hours * 3600000;
@@ -11,6 +12,63 @@ const shipment = (id, shippedHour, arrivalHour, overrides = {}) => ({
   arrivalAt: at(arrivalHour), arrivalAtSource: 'locker_arrival', arrivalAtPrecision: 'second',
   arrivalObservedAt: at(arrivalHour),
   ...overrides
+});
+
+// ETA-EVAL-01: a tighter group can improve the median yet miss a delivery the pooled interval contained.
+test('daily ETA compares errors and interval penalties on the same independent shipments', () => {
+  const seed = [3, 3, 3, 3, 3, 12, 12, 12, 12, 12, 12].map((duration, i) =>
+    shipment(`seed${i}`, 0, duration, { carrier: i < 5 ? 'jd' : 'other', waybillRef: `seed${i}` }));
+  const early = shipment('early', 20, 24, { waybillRef: 'first' });
+  const late = shipment('late', 20, 25, { waybillRef: 'second' });
+  const input = [...seed, early, late, shipment('no-identity', 20, 23)];
+  const summarize = () => summarizeParcelEta(Object.fromEntries(input.map(x => [x.id, { ...x, firstObservedAt: x.shippingObservedAt }])), at(26));
+  const report = summarize();
+  assert.equal(report.overall.sampleCount, 3);
+  const a = report.assessment;
+  assert.equal(a.sampleCount, 2);
+  assert.equal(a.missingWaybill, 1);
+  assert.equal(a.overall.maeHours, 7.5);
+  assert.equal(a.grouped.maeHours, 1.5);
+  assert.equal(a.overall.intervalScoreHours, 9);
+  assert.equal(a.grouped.intervalScoreHours, 15);
+  assert.equal(a.sameSampleMetricCriterion, false);
+  assert.equal(a.meetsBothSizeAndTime, false);
+
+  // One miss on each side, still better on both measures. Two cases are not enough for the time/size gate.
+  early.arrivalAt = early.arrivalObservedAt = at(22);
+  late.arrivalAt = late.arrivalObservedAt = at(24);
+  const b = summarize().assessment;
+  assert.equal(b.overall.intervalScoreHours, 14);
+  assert.equal(b.grouped.intervalScoreHours, 10);
+  assert.equal(b.sameSampleMetricCriterion, true);
+  assert.equal(b.meetsBothSizeAndTime, false);
+  const empty = summarizeParcelEta({}, at(26)).assessment;
+  assert.equal(empty.grouped.intervalScoreHours, null);
+  assert.equal(empty.sameSampleMetricCriterion, false);
+});
+
+test('independent ETA sample size and horizon are based on distinct bills and scored origins, not the audit date', () => {
+  const samples = Array.from({ length: 35 }, (_, i) => {
+    const start = i < 5 ? 0 : i === 34 ? 8 + 28 * 24 : 8 + (i - 5) * 12;
+    return shipment(`s${i}`, start, start + 4, { waybillRef: `w${i}`, firstObservedAt: at(start) });
+  });
+  const assess = () => summarizeParcelEta(Object.fromEntries(samples.map(x => [x.id, x])), at(24 * 50)).assessment;
+  const result = assess();
+  assert.equal(result.sampleCount, 30);
+  assert.equal(result.originSpanDays, 28);
+  assert.equal(result.meetsBothSizeAndTime, true);
+  assert.equal(result.sameSampleMetricCriterion, false);
+  samples[34].shippedAt--;
+  samples[34].shippingObservedAt--;
+  assert.equal(assess().meetsBothSizeAndTime, false);
+  samples[34].shippedAt++;
+  samples[34].shippingObservedAt++;
+  samples[7].waybillRef = samples[8].waybillRef;
+  const repeated = assess();
+  assert.equal(repeated.originSpanDays, 28);
+  assert.equal(repeated.repeatedWaybill, 2);
+  assert.equal(repeated.sampleCount, 28);
+  assert.equal(repeated.meetsBothSizeAndTime, false);
 });
 
 test('rolling ETA history excludes arrival results observed at or after the prediction origin', () => {

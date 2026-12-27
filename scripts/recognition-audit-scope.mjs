@@ -1,3 +1,9 @@
+export function taskDisposition(task) {
+  if (task.status === 'resolved') return 'verified_resolved';
+  if (task.status !== 'ignored') return 'open';
+  return task.reasonCode === 'SOURCE_BEFORE_ORDER' ? 'excluded_before_order' : 'inactive_unresolved';
+}
+
 export function fullScopeReasons(detail, { listed, recent, now, followup, pendingEta }) {
   const order = { ...listed, ...detail.order };
   const reasons = new Set();
@@ -8,8 +14,9 @@ export function fullScopeReasons(detail, { listed, recent, now, followup, pendin
   if (followup) reasons.add('review_or_task_reference');
   if (pendingEta) reasons.add('pending_eta');
   for (const task of detail.tasks || []) {
-    if (task.status === 'ignored') reasons.add('inactive_unresolved_task');
-    else if (task.status !== 'resolved') reasons.add('open_task');
+    const disposition = taskDisposition(task);
+    if (disposition === 'inactive_unresolved') reasons.add('inactive_unresolved_task');
+    if (disposition === 'open') reasons.add('open_task');
   }
   for (const shipment of detail.shipments) {
     const view = shipment.platformView || {};

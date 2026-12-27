@@ -11,6 +11,36 @@ import { NOW, ARRIVAL, STATION, WRAPPED, catalog, arrivalEvent } from './fixture
 
 const orderId = 'a'.repeat(32), shipmentId = 'b'.repeat(32);
 
+test('audit distinguishes expiry, upstream failure and partial freshness in one safe account snapshot', async () => {
+  const base = fixture();
+  let reads = 0;
+  const get = async path => {
+    if (!path.endsWith('/accounts')) return base.get(path);
+    reads++;
+    return { accounts: [
+      { platform: 'jd', status: 'expired', error: '平台登录态已失效，请在后台更新登录信息' },
+      { platform: 'pdd', status: 'error', error: '平台接口暂不可用，请稍后重试', lastFullSuccessAt: 100, lastSuccessAt: 900,
+        schedule: { pausedUntil: 0, nextDetailAt: 1400, today: { routine: 4, targeted: 0, label: 'private' } } },
+      { platform: 'taobao', status: 'ok', warnings: ['private'], lastSuccessAt: 800 },
+      { platform: 'pdd', status: 'error', error: '平台接口暂不可用，请稍后重试 private',
+        schedule: { pausedUntil: 'private', today: { routine: -1, targeted: 'private' } } }
+    ] };
+  };
+  const result = await runRecognitionAudit({ get, now: 1000 });
+  assert.ok(result.report.complete);
+  assert.equal(reads, 1);
+  const [jd, pdd, tb, unknown] = result.report.accounts;
+  assert.equal(jd.errorCode, 'ACCOUNT_EXPIRED');
+  assert.equal(pdd.errorCode, 'UPSTREAM_ERROR');
+  assert.deepEqual(pdd.schedule, { pausedUntil: 0, nextDetailAt: 1400, today: { routine: 4, targeted: 0 } });
+  assert.deepEqual([pdd.freshnessMs, pdd.fullFreshnessMs], [100, 900]);
+  assert.deepEqual([tb.hasError, tb.errorCode, tb.fullFreshnessMs, tb.warningCount], [false, 'none', null, 1]);
+  assert.equal(tb.schedule, undefined);
+  assert.equal(unknown.errorCode, 'unknown');
+  assert.equal(unknown.schedule?.today?.routine, undefined);
+  assert.doesNotMatch(JSON.stringify(result), /private|平台接口暂不可用|平台登录态已失效/u);
+});
+
 test('audit retains fixed learning and review blockers without copying private provider text', async () => {
   const base = fixture();
   const get = async path => {
@@ -54,6 +84,35 @@ function fixture({ evidenceKey = 'e1', status = 'review', version = '3.2.2', fai
   };
   return { get, paths };
 }
+test('full audit cannot commit a stale task list after a phone report lands during order reads', async () => {
+  const base = fixture(), previous = { version: 1, orders: {} };
+  const notice = { id: 'private-task', orderId, shipmentId, status: 'pending', platform: 'pdd', reportRevision: 1,
+    target: 'station_match', reasonCode: 'UNMATCHED_PICKUP', updatedAt: NOW, source: { fragment: 'private-text' } };
+  let tasks = [];
+  const get = async path => {
+    if (path.endsWith('/recognition-tasks')) return { tasks };
+    if (path.includes('/station-feedback?')) return { items: [], nextCursor: null };
+    if (path.endsWith('/orders/' + orderId)) {
+      tasks = [notice];
+      return { ...await base.get(path), tasks };
+    }
+    return base.get(path);
+  };
+  const run = checkpoint => runRecognitionAudit({ get, previous, checkpoint, now: NOW, clock: () => NOW, full: true });
+  const stale = await run();
+  assert.equal(stale.report.complete, false);
+  assert.equal(stale.report.failure, 'TASK_SNAPSHOT_CHANGED');
+  assert.deepEqual(stale.cache, previous);
+  assert.equal(stale.checkpoint.interactions, undefined);
+  assert.doesNotMatch(JSON.stringify(stale), /private-/);
+  const stable = await run(stale.checkpoint);
+  assert.equal(stable.report.complete, true);
+  assert.equal(stable.report.issues[0].disposition, 'open');
+  assert.equal(stable.cache.interactions.after, 2);
+  tasks = [{ ...notice, reportRevision: 0, orderId: 'c'.repeat(32), updatedAt: 0, status: 'resolved' }];
+  assert.equal((await run()).report.failure, 'TASK_SNAPSHOT_CHANGED');
+});
+
 test('audit only retains known server recognition conflict reasons for failed requests', () => {
   const event = { source: 'server', phase: 'request', kind: 'recognition', result: 'error', status: 409,
     recognitionConflict: 'RECOGNITION_REPORT_UNKNOWN', count: 2 };
@@ -217,6 +276,60 @@ test('full audit classifies every listed detail, includes unresolved archived an
   assert.equal(failure.report.orderScope.outsideWindowClosed, undefined);
   assert.deepEqual(failure.cache, {});
 });
+test('pre-order notices stay in the ledger without reopening closed orders or hiding current evidence', async () => {
+  const base = fixture(), old = NOW - 30 * 86400000;
+  const orders = [...'abcd'].map((c, i) => ({ id: c.repeat(32), platform: 'pdd', archived: true, orderDate: i === 1 ? NOW : old }));
+  const notice = { status: 'ignored', reasonCode: 'SOURCE_BEFORE_ORDER', updatedAt: NOW, target: 'station_match' };
+  const tasks = orders.map(({ id }, i) => ({ ...notice, id: `notice-${i}`, orderId: id }));
+  tasks.push({ ...notice, id: 'inactive', orderId: orders[3].id, reasonCode: 'SOURCE_INACTIVE', updatedAt: old });
+  const get = async path => {
+    if (path.includes('/station-feedback?')) return { items: [], nextCursor: null };
+    if (path.includes('/recognition-review?')) return { samples: [], rules: {}, nextCursor: null };
+    if (path.endsWith('/recognition-tasks')) return { tasks };
+    if (path.includes('/orders?')) return { orders, nextCursor: null };
+    if (path.includes('/orders/')) {
+      const order = orders.find(o => path.endsWith(o.id));
+      const station = { conflict: order === orders[2] };
+      const parcel = { id: order.id, picked: true, waybillNo: 'private', platformView: { status: 'signed', station } };
+      return { order, shipments: [parcel], tasks: tasks.filter(t => t.orderId === order.id) };
+    }
+    return base.get(path);
+  };
+  const { report } = await runRecognitionAudit({ get, now: NOW, full: true, clock: () => NOW });
+  assert.equal(report.complete, true);
+  assert.equal(report.orderScope.detailReads, 4);
+  assert.equal(report.issues.filter(i => i.disposition === 'excluded_before_order').length, 4);
+  assert.equal(report.issues.filter(i => i.disposition === 'inactive_unresolved').length, 1);
+  assert.equal(report.orderScope.outsideWindowClosed, 1);
+  assert.deepEqual(report.details.flatMap(d => d.scopeReasons).sort(),
+    ['field_conflict', 'inactive_unresolved_task', 'recent', 'review_or_task_reference']);
+});
+
+test('a newer rejected candidate is visible beside the original confirmation without inflating the task ledger', async () => {
+  const base = fixture();
+  const notice = { id: 'private-task', status: 'ignored', reasonCode: 'SOURCE_BEFORE_ORDER', reportRevision: 3,
+    orderId: 'private-order', shipmentId: 'private-parcel', source: { fragment: 'private-notice' }, retryCount: 0, aiAttempts: 0 };
+  const prior = { id: notice.id, orderId, status: 'resolved', reasonCode: 'CLIENT_MATCH_CONFIRMED', reportRevision: 2, updatedAt: NOW };
+  const direct = { ...notice, id: 'direct', orderId, shipmentId, updatedAt: NOW };
+  const run = async ignoredReport => runRecognitionAudit({ now: NOW, get: path => path.endsWith('/recognition-tasks')
+    ? { tasks: [{ ...prior, ignoredReport }, direct] } : base.get(path) });
+  const { report, cache } = await run(notice);
+  assert.ok(report.complete);
+  assert.deepEqual(report.issues.map(t => t.disposition), ['verified_resolved', 'excluded_before_order']);
+  assert.equal(report.preOrderNotices.total, 2);
+  assert.equal(report.preOrderNotices.withPriorConfirmation, 1);
+  const [later, other] = report.preOrderNotices.items;
+  assert.equal(later.taskRef, report.issues[0].taskRef);
+  assert.notEqual(later.orderRef, report.issues[0].orderRef);
+  assert.equal(later.revision, 3);
+  assert.ok(later.keptConfirmation && !other.keptConfirmation);
+  assert.doesNotMatch(JSON.stringify([report, cache]), /private/);
+  for (const invalid of [{ reportRevision: 2 }, { id: 'other' }, { reasonCode: 'SOURCE_INACTIVE' }, { status: 'resolved' }]) {
+    const next = await run({ ...notice, ...invalid });
+    assert.deepEqual(next.report.preOrderNotices.items, [other]);
+  }
+});
+
 test('inactive issues remain unresolved and version changes recheck recently closed evidence', async () => {
   const first = await runRecognitionAudit({ get: fixture().get, now: 1000 });
   const inactive = await runRecognitionAudit({ get: fixture({ status: 'ignored' }).get, previous: first.cache, now: 2000 });

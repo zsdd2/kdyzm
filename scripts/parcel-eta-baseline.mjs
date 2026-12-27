@@ -11,7 +11,7 @@ function exclusionReason(row, idCounts) {
   if (row.sameCycle !== true) return 'unknown_cycle';
   if (row.stationConflict) return 'station_conflict';
   if (!knownTime(row.shippedAt)) return 'missing_shipping';
-  if (!knownTime(row.arrivalAt)) return row.status === 'transit' ? 'in_transit' : 'missing_arrival';
+  if (!knownTime(row.arrivalAt)) return row.status === 'transit' && row.picked !== true ? 'in_transit' : 'missing_arrival';
   if (row.shippedAtSource !== 'platform_event' || !['platform_event', 'locker_arrival'].includes(row.arrivalAtSource))
     return 'unknown_time_source';
   if (!knownPrecision(row.shippedAtPrecision) || !knownPrecision(row.arrivalAtPrecision))
@@ -35,22 +35,53 @@ function predict(row, history) {
   return { historyCount: history.length, predictedAt: at(0.5), lowerAt: at(0.1), upperAt: at(0.9) };
 }
 
-function metrics(predictions, method) {
+function metrics(predictions, method, scoreInterval = false) {
   let totalError = 0;
   let totalWidth = 0;
+  let outside = 0;
   let hits = 0;
   for (const row of predictions) {
     const { predictedAt, lowerAt, upperAt } = row[method];
     totalError += Math.abs(predictedAt - row.actualArrivalAt);
     totalWidth += upperAt - lowerAt;
     if (lowerAt <= row.actualArrivalAt && row.actualArrivalAt <= upperAt) hits++;
+    else outside += Math.max(lowerAt - row.actualArrivalAt, row.actualArrivalAt - upperAt);
   }
   const sampleCount = predictions.length;
   return {
     sampleCount,
     maeHours: sampleCount ? totalError / sampleCount / hourMs : null,
     intervalWidthHours: sampleCount ? totalWidth / sampleCount / hourMs : null,
-    intervalCoverage: sampleCount ? hits / sampleCount : null
+    intervalCoverage: sampleCount ? hits / sampleCount : null,
+    // P10–P90 Winkler score: interval width plus 2 / 0.2 times the distance outside the interval.
+    ...(scoreInterval ? { intervalScoreHours: sampleCount ? (totalWidth + 10 * outside) / sampleCount / hourMs : null } : {})
+  };
+}
+
+// Keep the historical benchmark intact. The daily comparison needs independently identifiable outcomes.
+export function assessParcelEta(rows, predictions) {
+  const bills = new Map(rows.map(row => [row.id, row.waybillRef]));
+  const counts = new Map();
+  for (const { id } of predictions) {
+    const bill = bills.get(id);
+    if (knownLabel(bill)) counts.set(bill, (counts.get(bill) || 0) + 1);
+  }
+  let missingWaybill = 0, repeatedWaybill = 0;
+  const paired = predictions.filter(({ id }) => {
+    const count = counts.get(bills.get(id));
+    if (!count) missingWaybill++;
+    else if (count > 1) repeatedWaybill++;
+    return count === 1;
+  });
+  // The backtest emits predictions in origin order, including when several share one origin.
+  const span = paired.length ? paired.at(-1).originAt - paired[0].originAt : 0;
+  const overall = metrics(paired, 'overall', true), grouped = metrics(paired, 'grouped', true);
+  const improves = paired.length > 0 && grouped.maeHours <= overall.maeHours && grouped.intervalScoreHours <= overall.intervalScoreHours
+    && (grouped.maeHours < overall.maeHours || grouped.intervalScoreHours < overall.intervalScoreHours);
+  return {
+    sampleCount: paired.length, missingWaybill, repeatedWaybill, originSpanDays: span / 86400000,
+    meetsBothSizeAndTime: paired.length >= 30 && span >= 28 * 86400000,
+    sameSampleMetricCriterion: improves, overall, grouped
   };
 }
 

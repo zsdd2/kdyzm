@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { backtestParcelEta } from './parcel-eta-baseline.mjs';
+import { assessParcelEta, backtestParcelEta } from './parcel-eta-baseline.mjs';
 
 const retainedMs = 90 * 86400000;
 const platformNames = ['jd', 'pdd', 'taobao'];
@@ -59,6 +59,8 @@ export function observeParcelEta(observations, detail, observedAt) {
     if (newlyVerified) delete row.exclusion;
     row.lastObservedAt = observedAt;
     row.status = view.status;
+    // Pickup is per cycle. Only an explicit value can change it; it never supplies an arrival timestamp.
+    if (typeof shipment.picked === 'boolean') row.picked = shipment.picked;
     row.stationConflict = view.station?.conflict === true || view.quality?.arrivalTime?.reasonCode === 'STATION_CONFLICT';
     if (view.deliveryMode === 'doorstep' || shipment.waybillVerification === 'unverified' || ['returning', 'returned'].includes(view.status)) {
       row.exclusion = view.deliveryMode === 'doorstep' ? 'doorstep'
@@ -107,18 +109,17 @@ export function summarizeParcelEta(observations, now) {
 
   const rows = Object.values(observations);
   const usable = rows.filter(row => !row.exclusion);
-  const baseline = backtestParcelEta(usable);
-  delete baseline.predictions;
+  const { predictions, ...baseline } = backtestParcelEta(usable);
   const captured = {
     total: rows.length,
     dispatched: usable.filter(row => row.shippingObservedAt).length,
     arrived: usable.filter(row => row.arrivalObservedAt).length,
-    inTransit: usable.filter(row => row.shippingObservedAt && !row.arrivalObservedAt && row.status === 'transit').length,
+    inTransit: baseline.excluded.in_transit ?? 0,
     pruned,
     exclusions: {},
   };
   for (const row of rows) {
     if (row.exclusion) captured.exclusions[row.exclusion] = (captured.exclusions[row.exclusion] || 0) + 1;
   }
-  return { ...baseline, captured };
+  return { ...baseline, captured, assessment: assessParcelEta(usable, predictions) };
 }

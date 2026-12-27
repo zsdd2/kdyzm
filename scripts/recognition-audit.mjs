@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { safeStationValidationFailure } from '../src/station-text.mjs';
 import { safeRecognitionConflict } from '../src/interaction-diagnostics.mjs';
 import { observeParcelEta, summarizeParcelEta } from './parcel-eta-observations.mjs';
-import { fullScopeReasons, includeSharedOwners } from './recognition-audit-scope.mjs';
+import { fullScopeReasons, includeSharedOwners, taskDisposition } from './recognition-audit-scope.mjs';
 
 const hash = value => createHash('sha256').update(String(value)).digest('hex');
 const ref = value => value ? hash(value).slice(0, 12) : '';
@@ -49,6 +49,45 @@ export function safeInteraction(event) {
     if (typeof event[key] === 'string' && new RegExp(`^[a-f0-9]{${length}}$`).test(event[key])) safe[key] = event[key];
   return safe;
 }
+// Older servers expose only the localized sync-jobs message. Never retain unmatched provider text.
+const accountErrors = new Map([
+  ['平台登录态已失效，请在后台更新登录信息', 'ACCOUNT_EXPIRED'],
+  ['平台暂时限流，已保存进度并等待重试', 'UPSTREAM_RATE_LIMITED'],
+  ['平台拒绝访问或触发风控，请稍后重试', 'UPSTREAM_BLOCKED'],
+  ['平台返回字段暂不可解析，已保留原记录', 'UPSTREAM_FORMAT'],
+  ['平台接口暂不可用，请稍后重试', 'UPSTREAM_ERROR']
+]);
+function safeAccount(account, now) {
+  const age = time => Number.isSafeInteger(time) && time > 0 ? Math.max(0, now - time) : null;
+  const counts = (source, keys) => pick(source, keys.filter(key => Number.isSafeInteger(source?.[key]) && source[key] >= 0));
+  const schedule = counts(account.schedule, ['pausedUntil', 'nextDetailAt']);
+  const today = counts(account.schedule?.today, ['routine', 'targeted']);
+  if (Object.keys(today).length) schedule.today = today;
+  return {
+    accountRef: ref(account.id),
+    ...pick(account, ['platform', 'status', 'enabled', 'lastSuccessAt', 'lastFullSuccessAt', 'lastAttemptAt', 'nextSyncAt', 'collectionCoverage']),
+    hasError: !!account.error,
+    errorCode: account.error ? accountErrors.get(account.error) ?? 'unknown' : 'none',
+    warningCount: Array.isArray(account.warnings) ? account.warnings.length : null,
+    freshnessMs: age(account.lastSuccessAt), fullFreshnessMs: age(account.lastFullSuccessAt),
+    ...(Object.keys(schedule).length ? { schedule } : {})
+  };
+}
+// A stale notice can be acknowledged without replacing an earlier confirmed match on the same task.
+function preOrderNotices(tasks) {
+  const items = [];
+  const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
+  for (const task of tasks) {
+    const keptConfirmation = task.status === 'resolved';
+    const notice = keptConfirmation ? task.ignoredReport : task;
+    if (!notice || taskDisposition(notice) !== 'excluded_before_order') continue;
+    if (keptConfirmation && (!task.id || notice.id !== task.id || !Number.isSafeInteger(task.reportRevision)
+      || !Number.isSafeInteger(notice.reportRevision) || notice.reportRevision <= task.reportRevision)) continue;
+    items.push({ taskRef: ref(task.id), orderRef: ref(notice.orderId), shipmentRef: ref(notice.shipmentId), keptConfirmation,
+      revision: count(notice.reportRevision), retryCount: count(notice.retryCount), aiAttempts: count(notice.aiAttempts) });
+  }
+  return { total: items.length, withPriorConfirmation: items.filter(item => item.keptConfirmation).length, items };
+}
 function safeDetail(detail) {
   const orderTimes = pick(detail.order, ['orderDate', 'orderDateSource', 'orderDatePrecision']);
   return { orderRef: ref(detail.order.id), platform: detail.order.platform,
@@ -63,6 +102,13 @@ function safeDetail(detail) {
       quality: row.platformView?.quality,
       arrivalCandidates: (row.platformView?.arrivalEvidence?.candidates || []).map(candidate => pick(candidate, ['time', 'precision', 'source', 'eventRef', 'usableForCurrent'])) })) };
 }
+async function taskSnapshotChanged(read, initial) {
+  // A phone can submit or reassign a notice while the full audit is reading order details.
+  // Compare the retained rows and aggregate counts in memory, not the scheduler's running state.
+  const latest = await read('/v1/diagnostics/recognition-tasks');
+  return !isDeepStrictEqual(initial.tasks, latest.tasks) || !isDeepStrictEqual(initial.groups, latest.groups);
+}
+
 async function readInteractions(read, summary, cursor = {}) {
   let { after = 0, windowId } = cursor;
   let resetOnce = false, seenLastSeq = 0;
@@ -127,8 +173,7 @@ export async function runRecognitionAudit({ get, previous = {}, checkpoint, now 
     const status = await read('/v1/diagnostics/status'); report.serverVersion = status.serverVersion;
     assert.equal(status.scope, 'diagnostics:read');
     const accountData = await read('/v1/diagnostics/accounts');
-    report.accounts = accountData.accounts.map(account => ({ accountRef: ref(account.id), ...pick(account, ['platform', 'status', 'enabled', 'lastSuccessAt', 'lastFullSuccessAt', 'lastAttemptAt', 'nextSyncAt', 'collectionCoverage']), hasError: !!account.error,
-      freshnessMs: account.lastSuccessAt ? Math.max(0, now - account.lastSuccessAt) : null }));
+    report.accounts = accountData.accounts.map(account => safeAccount(account, now));
     const taskSummary = await read('/v1/diagnostics/recognition-tasks'), tasks = taskSummary.tasks;
     const review = await pages('/v1/diagnostics/recognition-review', 'samples');
     report.reviewPages = review.pages; report.activeSamples = review.items.length;
@@ -142,6 +187,7 @@ export async function runRecognitionAudit({ get, previous = {}, checkpoint, now 
     }, {}) : countBy(tasks, task => task.status);
     const totalTasks = Object.values(report.taskCounts).reduce((sum, count) => sum + count, 0);
     report.taskDetailCoverage = { returned: tasks.length, total: totalTasks, limited: totalTasks > tasks.length, ledgerIsFullCurrentState: false };
+    report.preOrderNotices = preOrderNotices(tasks);
     if (totalTasks > tasks.length) report.limits.push('Task details are truncated; aggregate groups cover all retained tasks. Older ledger entries are historical observations.');
     report.aiReviews = (review.first.aiReviews || []).map(row => ({ reviewRef: ref(row.id), taskRef: ref(row.taskId),
       ...pick(row, ['status', 'target', 'attempts']), validationFailure: safeValidation(row.validationFailure),
@@ -198,7 +244,13 @@ export async function runRecognitionAudit({ get, previous = {}, checkpoint, now 
       if (feedback.complete) feedback.failedCandidates = { total: failed.size, categories: countBy([...failed.values()], value => value), unlinkedRows };
     }
     report.orderScope = { recentDays: RECENT_DAYS, legacySamplesWithoutOrder: 0, olderClosedTasksSkipped: 0, recentSampleOrders: 0 };
-    const add = (id, evidence) => { if (id) byOrder.set(id, [...(byOrder.get(id) || []), evidence]); };
+    const followup = new Set();
+    const add = (id, evidence, needsReview = true) => {
+      if (!id) return;
+      if (needsReview) followup.add(id);
+      if (!byOrder.has(id)) byOrder.set(id, []);
+      byOrder.get(id).push(evidence);
+    };
     for (const sample of review.items) add(sample.orderId, sample.evidenceKey || hash(JSON.stringify(sample)));
     for (const task of tasks) {
       if (!task.orderId) continue;
@@ -207,12 +259,14 @@ export async function runRecognitionAudit({ get, previous = {}, checkpoint, now 
         report.orderScope.olderClosedTasksSkipped++;
         continue;
       }
-      add(task.orderId, [task.id, task.status, task.reasonCode, task.sourceFingerprint, task.evidenceVersion]);
+      // Still read the linked order, but a rejected old notice alone is not a reason to reopen it.
+      add(task.orderId, [task.id, task.status, task.reasonCode, task.sourceFingerprint, task.evidenceVersion],
+        taskDisposition(task) !== 'excluded_before_order');
     }
     const sampleDue = !previous.historyCheckedAt || now - previous.historyCheckedAt >= 7 * DAY;
     report.orderScope.legacySamplesWithoutOrder = review.items.filter(sample => !sample.orderId).length;
     if (report.orderScope.legacySamplesWithoutOrder) report.limits.push('Some active samples lack an order reference. Use targeted platform or order lookup to verify them.');
-    const followup = new Set(byOrder.keys()), listed = new Map();
+    const listed = new Map();
     const pendingEta = full && new Set(Object.values(cache.etaObservations || {})
       .filter(row => !row.exclusion && row.shippingObservedAt && !row.arrivalObservedAt).map(row => row.orderRef));
     if (full || sampleDue) {
@@ -270,7 +324,7 @@ export async function runRecognitionAudit({ get, previous = {}, checkpoint, now 
     for (const task of tasks) {
       const taskRef = ref(task.id), previousIssue = cache.issues[taskRef];
       cache.issues[taskRef] = { taskRef, orderRef: ref(task.orderId), ...pick(task, ['platform', 'target', 'status', 'reasonCode', 'retryCount', 'aiAttempts']),
-        disposition: task.status === 'resolved' ? 'verified_resolved' : task.status === 'ignored' ? 'inactive_unresolved' : 'open',
+        disposition: taskDisposition(task),
         firstObservedAt: previousIssue?.firstObservedAt || now, lastObservedAt: now };
     }
     report.issues = Object.values(cache.issues);
@@ -288,6 +342,8 @@ export async function runRecognitionAudit({ get, previous = {}, checkpoint, now 
       recovery.interactions = cache.interactions;
       recovery.gapAt = now;
       report.failure = 'INTERACTION_COVERAGE_GAP';
+    } else if (full && await taskSnapshotChanged(read, taskSummary)) {
+      report.failure = 'TASK_SNAPSHOT_CHANGED';
     } else {
       report.complete = true; cache.version = 1;
       return { report, cache };

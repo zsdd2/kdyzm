@@ -39,6 +39,28 @@ const fixture = (ref, options = {}) => {
 };
 const rows = observations => Object.values(observations);
 
+// ETA-PICKED-TRANSIT-01: retained tracking can still say transit after pickup, even without a confirmation timestamp.
+test('picked parcels without an arrival are evidence gaps, not outstanding deliveries or ETA outcomes', () => {
+  const observations = {};
+  observeParcelEta(observations, fixture('manual', { detail: { picked: true, pickupConfirmedAt: now - hour } }), now);
+  observeParcelEta(observations, fixture('history', { detail: { picked: true } }), now);
+  observeParcelEta(observations, fixture('moving', { detail: { picked: false } }), now);
+  observeParcelEta(observations, fixture('history', { detail: { logisticsState: 'unavailable' } }), now + hour);
+  const report = summarizeParcelEta(observations, now + hour);
+  assert.equal(report.captured.inTransit, 1);
+  assert.equal(report.captured.arrived, 0);
+  assert.deepEqual(report.excluded, { missing_arrival: 2, in_transit: 1 });
+  assert.equal(report.eligibleCount, 0);
+
+  observeParcelEta(observations, fixture('manual', { arrivesAt: now - 2 * hour, detail: { picked: true } }), now + 2 * hour);
+  observeParcelEta(observations, fixture('history', { detail: { picked: false } }), now + 2 * hour);
+  const updated = summarizeParcelEta(observations, now + 2 * hour);
+  assert.equal(updated.captured.inTransit, 2);
+  assert.equal(updated.captured.arrived, 1);
+  assert.equal(updated.excluded.arrival_before_prediction, 1);
+  assert.equal(updated.eligibleCount, 0);
+});
+
 test('ETA observes trusted times once at the completed audit read, including dispatch preceding initial cycle start', () => {
   const observations = {};
   observeParcelEta(observations, fixture('a'), now);
@@ -152,12 +174,13 @@ test('corrections invalidate a previously accepted milestone without overwriting
 
 test('redelivery excludes the preceding cycle and prunes observations older than 90 days', () => {
   const observations = {};
-  observeParcelEta(observations, fixture('a'), now);
+  observeParcelEta(observations, fixture('a', { detail: { picked: true } }), now);
   observeParcelEta(observations, fixture('a', { shipAt: now + 2 * hour, cycle: 'cycle-b', cycleStartedAt: now + hour }), now + 3 * hour);
   observeParcelEta(observations, fixture('a'), now + 4 * hour);
   assert.equal(rows(observations).length, 2);
   assert.equal(rows(observations)[0].exclusion, 'cycle_replaced');
   assert.equal(rows(observations)[1].shippingObservedAt, now + 3 * hour);
+  assert.equal(summarizeParcelEta(observations, now + 4 * hour).captured.inTransit, 1);
   assert.equal(summarizeParcelEta(observations, now + 90 * day).captured.pruned, 0);
   assert.equal(summarizeParcelEta(observations, now + 90 * day + 1).captured.pruned, 1);
   assert.equal(summarizeParcelEta(observations, now + 91 * day).captured.pruned, 1);
