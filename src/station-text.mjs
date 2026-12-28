@@ -34,7 +34,10 @@ export const nonPickupPlace = value => /中转|分拣|分拨|转运|集散|处�
   || /家门口/u.test(value) && !/驿站|快递柜|自提柜|代收点/u.test(value);
 
 const suggestionFields = ['kind', 'targetStationId', 'suggestedName', 'alias', 'subLocation', 'evidence'];
-const failureCategories = ['JSON_PARSE', 'SCHEMA_FIELDS', 'TYPE_MISMATCH', 'ENUM_MISMATCH', 'CANDIDATE_NOT_FOUND', 'EVIDENCE_NOT_IN_INPUT', 'HARD_CONFLICT', 'UNSAFE_TEXT'];
+const failureCategories = [
+  'JSON_PARSE', 'OUTPUT_TRUNCATED', 'SCHEMA_FIELDS', 'TYPE_MISMATCH', 'ENUM_MISMATCH',
+  'CANDIDATE_NOT_FOUND', 'EVIDENCE_NOT_IN_INPUT', 'HARD_CONFLICT', 'UNSAFE_TEXT',
+];
 
 export function safeStationValidationFailure(value) {
   if (!failureCategories.includes(value?.category)) return null;

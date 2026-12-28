@@ -5,6 +5,7 @@ var PickCodeCore = (function () {
   var stationRecognitionCache={};
   var carrierRecognitionCache=Object.create(null);
   var snapshotIndex=null,matchingIndex=null;
+  var pickupAddressVersion=3;
   function text(value, max) { return typeof value === 'string' ? value.slice(0, max || 4096) : ''; }
   function productImageUrl(value) {
     if (typeof value !== 'string' || value.length > 2048) return '';
@@ -100,6 +101,11 @@ var PickCodeCore = (function () {
   function preferredSmsAddress(body, address) {
     body=normalize(body);
     if(logistics.uncertainSmsArrival(body))return '';
+    // Old templates stop at “已到”. Only remove a stray 达 when the complete arrival clause confirms the remainder.
+    if(address&&address.charAt(0)==='达'&&body.indexOf('已到达')>=0){
+      var arrival=logistics.smsArrivalStation(body);
+      if(arrival&&(address==='达'+arrival||address==='达'+arrival+adjacentCabinet(body,arrival)))address=arrival;
+    }
     if(!address||logistics.pickupAddressPlaceholder(address)){
       var explicit=logistics.pickupAddress(body);
       if(explicit)address=explicit;
@@ -237,8 +243,11 @@ var PickCodeCore = (function () {
     var found=[];(values||[]).forEach(function(value){cabinetLocations(value).forEach(function(label){if(found.indexOf(label)<0)found.push(label);});});
     return {pickupCabinet:found.length===1?found[0]:'',pickupCabinetConflict:found.length>1};
   }
-  function publicStation(state,value) {
+  function publicStation(state,value,sms) {
     var r=recognizeStation(state,value);
+    var target=sms&&!r.id&&learnedStation(state,value);
+    if(target)return {stationCanonical:target.name,stationCanonicalId:target.id,stationSubLocation:r.pickupCabinet,
+      stationDisplayName:target.name,pickupCabinet:r.pickupCabinet,pickupCabinetConflict:false};
     return {stationCanonical:r.name,stationCanonicalId:r.id,stationSubLocation:r.subLocation,stationDisplayName:r.name||text(value,200),pickupCabinet:r.pickupCabinet,pickupCabinetConflict:r.pickupCabinetConflict};
   }
   function stationReviewRelated(a,b) {
@@ -346,6 +355,16 @@ var PickCodeCore = (function () {
     var view=ship.platformView;
     return !!(view&&(view.station.conflict||view.quality.station.state==='ambiguous'));
   }
+  function unregisteredSite(place) {
+    if(!place.key||place.id||place.ambiguous||place.pickupCabinetConflict)return '';
+    var suffix=place.pickupCabinet&&logistics.cabinetSuffix(place.key);
+    return suffix?place.key.slice(0,-suffix.length):place.key;
+  }
+  function sameSiteWithCabinet(left,right) {
+    if(!left.pickupCabinet&&!right.pickupCabinet||locationConflict(left.location,right.location))return false;
+    var site=unregisteredSite(left);
+    return !!site&&site===unregisteredSite(right);
+  }
   function shipmentStationMatch(state,address,ship) {
     var place=recognizeStation(state,address),view=ship.platformView;
     if(view){
@@ -353,12 +372,9 @@ var PickCodeCore = (function () {
       if(view.station.id&&place.id&&view.station.id!==place.id&&!activeCorrection(state,ship))return 'different';
       if(view.station.subLocation&&logistics.catalogLocationConflict([address,place.ruleSubLocation,ship.station,view.station.subLocation]))return 'different';
     }
-    // An exact, non-generic site can lack a cabinet field. Do not infer ownership across explicit catalog variants.
-    if(place.pickupCabinet&&!place.pickupCabinetConflict&&!place.id&&!place.ambiguous){
-      var site=recognizeStation(state,ship.station),suffix=logistics.cabinetSuffix(place.key);
-      if(site.key&&!site.ambiguous&&!site.id&&!site.pickupCabinet&&suffix&&place.key===site.key+suffix)return 'same';
-    }
-    return stationMatch(state,address,ship.station);
+    var result=stationMatch(state,address,ship.station);
+    if(result!=='different'||place.id||place.ambiguous)return result;
+    return sameSiteWithCabinet(place,recognizeStation(state,ship.station))?'same':result;
   }
   function supportedShipmentPlatform(state,shipment) {
     var order=shipment&&byId(state.orders,shipment.orderId),platform=text(order&&order.platform,40).toLowerCase();
@@ -385,11 +401,53 @@ var PickCodeCore = (function () {
     return order&&(order.orderDateSource==='platform'||order.orderDateOrigin==='detail')
       &&timestamp(order.orderDate)>(times.sent||times.received);
   }
+  // A close clock can corroborate one complete code. It cannot establish a reusable alias or join two shipment groups.
+  function codeAndArrivalAgree(state,source,ship) {
+    var parsed=sourceParsed(state,source),view=ship.platformView;
+    if(parsed.kind!=='pickup'||parsed.code!==ship.pickupCode||!validCode(parsed.code)||(Number(parsed.packageCount)||1)!==1)return false;
+    if(!trustedArrival(ship)||['second','minute'].indexOf(ship.arrivalAtPrecision)<0)return false;
+    if(view&&(view.quality.arrivalTime.state!=='known'||view.status!==ship.status||view.deliveryMode==='doorstep'))return false;
+    // A completed pickup may retain its current-cycle link, never create one retrospectively.
+    if(ship.status!=='arrived'&&(ship.status!=='signed'||sourceLinks(state,source).indexOf(ship.id)<0))return false;
+    var times=sourceTimes(source),at=times.sent||times.received;
+    if(!at||Math.abs(at-ship.arrivalAt)>300000||!supportedShipmentPlatform(state,ship))return false;
+    return !logistics.uncertainSmsArrival(source.body)&&!beforeOrder(state,source,ship)&&!codeCycleConflict(source,ship);
+  }
+  function stationNameDifferenceOnly(state,address,ship) {
+    if(activeCorrection(state,ship)||platformStationUncertain(ship))return false;
+    var left=recognizeStation(state,address),right=recognizeStation(state,ship.station),remote=ship.platformView&&ship.platformView.station;
+    if(left.ambiguous||right.ambiguous||left.pickupCabinetConflict||right.pickupCabinetConflict)return false;
+    if(unique([left.id,right.id,remote&&remote.id]).length>1||locationConflict(left.location,right.location))return false;
+    return !logistics.catalogLocationConflict([address,left.name,left.ruleSubLocation,ship.station,right.name,right.ruleSubLocation,
+      remote&&remote.name,remote&&remote.displayName,platformLocation(ship)]);
+  }
+  function pickupStationDecision(state,source,ship,sms) {
+    var address=sms?sms.address:sourceStation(state,source);
+    var station=sms?sms.station(ship):shipmentStationMatch(state,address,ship);
+    if(station==='different'&&!ship.pickupCode&&learnedStationMatch(state,source,address,ship))return 'same';
+    if(station!=='different'||!ship.pickupCode||!codeAndArrivalAgree(state,source,ship))return station;
+    if(editedCodeConflict(state,source,ship))return 'code_override';
+    return !activeCorrection(state,source)&&stationNameDifferenceOnly(state,address,ship)?'code_time':station;
+  }
+  function editedCodeConflict(state,source,ship) {
+    var owner=sourceItem(state,source),index=matchingIndex&&matchingIndex.state===state&&matchingIndex;
+    if(owner&&owner.codeOverride&&owner.code!==ship.pickupCode)return true;
+    if(index&&!index.editedCodes){
+      index.editedCodes=Object.create(null);
+      state.items.forEach(function(item){
+        if(!item.codeOverride||item.mergedInto||item.deleted)return;
+        item.members.forEach(function(m){if(m.shipmentId&&!m.closedCycleId)index.editedCodes[m.shipmentId]=item;});
+      });
+    }
+    var card=index?index.editedCodes[ship.id]:groupForShipment(state,ship.id);
+    return !!(card&&card.codeOverride&&card.code!==ship.pickupCode);
+  }
   function codeEvidenceConflicts(state,source,shipment) {
     var parsed=sourceParsed(state,source),codes=[],wb=sourceWaybill(source.body),carrier=recognizedCarrier(parsed.express),shipmentCarrier=recognizedCarrier(shipment.carrier);
     if(wb&&text(shipment.waybillNo,60).toUpperCase()!==wb)codes.push('code_waybill_conflict');
     if(carrier&&shipmentCarrier&&carrier!==shipmentCarrier)codes.push('code_carrier_conflict');
-    var station=shipmentStationMatch(state,sourceStation(state,source),shipment);
+    var station=pickupStationDecision(state,source,shipment);
+    if(station==='code_override')codes.push('code_mismatch');
     if(station==='different'||station==='review'){
       var left=cabinetDisplay([sourceStation(state,source)]),right=cabinetDisplay([shipment.station,platformLocation(shipment)]);
       codes.push(left.pickupCabinetConflict||right.pickupCabinetConflict||left.pickupCabinet&&right.pickupCabinet&&left.pickupCabinet!==right.pickupCabinet?'code_cabinet_conflict':'code_station_conflict');
@@ -462,6 +520,14 @@ var PickCodeCore = (function () {
     if(queue.pending.length>200)queue.pending=queue.pending.slice(-200);
   }
   function refreshStationCandidates(state) {
+    if(!state.settings.stationEnhancement&&!state.stationEnhancement.pending.length&&!state.stationEnhancement.pairs)return;
+    // Reconciliation has finished. Share fresh lookups across this read-only match pass, never across commands.
+    var previousIndex=matchingIndex;
+    matchingIndex=matchingLookups(state);
+    try { collectStationCandidates(state); collectStationPairs(state); suppressDuplicateCandidates(state); }
+    finally { matchingIndex=previousIndex; }
+  }
+  function collectStationCandidates(state) {
     var queue=state.stationEnhancement;
     queue.pending=queue.pending.filter(function(candidate){return candidateActive(state,candidate)&&(!recognizeStation(state,candidate.stationName).id||(candidate.sourceIds||[]).some(function(id){var source=sourceFor(state,id);return source&&sourceStationConflict(state,source);}));});
     if(!state.settings.stationEnhancement)return;
@@ -470,7 +536,153 @@ var PickCodeCore = (function () {
   function stationCandidateBatch(state) {
     refreshStationCandidates(state);
     var items=state.settings.stationEnhancement&&state.online.bound?state.stationEnhancement.pending.slice(0,20).map(function(candidate){return {id:candidate.id,stationName:candidate.stationName,fragment:candidate.fragment,source:'sms'};}):[];
-    return {items:items};
+    var result={items:items},learning=stationPairBatch(state);
+    if(learning)result.learning=learning;
+    return result;
+  }
+  // Optional device-local projection. It never modifies the station catalog or supplies evidence for another coded pair.
+  function pairScope(state) {
+    if(!state.settings.stationEnhancement||!state.online.bound||!capability(state,'station_pair_learning_v1')
+      ||!capability(state,'station_aliases_v1'))return '';
+    return pairBinding(state);
+  }
+  function pairBinding(state) {
+    if(!state.online.bound)return '';
+    var online=state.online,ids=(online.accounts||[]).map(function(a){return a.id;}).sort();
+    return hash(JSON.stringify([detailBinding(state),ids,online.familyIds,online.legacyAccountIds]));
+  }
+  function pairShape(state,name) {
+    var normalized=stationWidth(name,120).trim(),cabinet=recognizeStation(state,normalized).pickupCabinet;
+    var pieces=/^[1-9]\d{0,2}号柜$/.test(cabinet)?normalized.split(cabinet):[normalized];
+    return hash(JSON.stringify(pieces));
+  }
+  function pairRuleMatches(rule,address,cabinet) {
+    if(!rule.cabinet)return address===rule.prefix;
+    return /^[1-9]\d{0,2}号柜$/.test(cabinet)&&logistics.cabinetSuffix(rule.prefix+cabinet)===cabinet&&address===rule.prefix+cabinet+rule.suffix;
+  }
+  function learnedStation(state,address) {
+    var memory=state.stationEnhancement.pairs;
+    if(!memory||!memory.rules.length||memory.expiresAt<=Date.now()||memory.scope!==pairScope(state)
+      ||state.matchingFeedback.autoApply===false||state.matchingFeedback.enabled===false
+      ||memory.version!==state.stationRulesVersion)return null;
+    var place=recognizeStation(state,address);
+    if(place.id||place.ambiguous||place.pickupCabinetConflict||!place.key)return null;
+    var name=stationWidth(address,121).trim();
+    if(name.length>120)return null;
+    var matches=memory.rules.filter(function(rule){return pairRuleMatches(rule,name,place.pickupCabinet);});
+    if(matches.length!==1)return null;
+    var target=byId(state.stationRules,matches[0].stationId);
+    if(!target||!target.enabled||logistics.catalogLocationConflict([target.name,address]))return null;
+    return target;
+  }
+  function learnedStationMatch(state,source,address,ship) {
+    if(!state.stationEnhancement.pairs||activeCorrection(state,source)||activeCorrection(state,ship)||platformStationUncertain(ship))return false;
+    var times=sourceTimes(source),at=times.sent||times.received;
+    if(!at||!trustedArrival(ship)||Math.abs(at-ship.arrivalAt)>300000||['minute','second'].indexOf(ship.arrivalAtPrecision)<0)return false;
+    var target=learnedStation(state,address);
+    if(!target||ship.platformView&&ship.platformView.station.id&&ship.platformView.station.id!==target.id)return false;
+    var right=recognizeStation(state,ship.station);
+    return right.id===target.id&&!right.ambiguous&&!right.pickupCabinetConflict
+      &&!logistics.catalogLocationConflict([address,ship.station,right.ruleSubLocation,target.name,platformLocation(ship)]);
+  }
+  function pairFragment(state,source) {
+    var raw=stationWidth(rawSourceStation(state,source),121).trim(),name=stationFragment(raw);
+    if(raw.length>120||!name||/[^a-zA-Z0-9\u3400-\u9fff ()【】·_-]|\d{4,}|\d[-_ ]\d/.test(name))return '';
+    if(/小姐|短信|包裹|已到达|凭码|单元|开柜码|联系|领取码|收货人|身份证|银行卡/.test(name))return '';
+    return name.indexOf(sourceParsed(state,source).code)>=0?'':name;
+  }
+  function pairObservation(state,source) {
+    if(source.ignored||source.deleted||source.manualLinked||source.manualUnlinked||source.matchNeedsReview||source.retiredCycleShipmentId
+      ||source.countOnlyGroupId||activeCorrection(state,source)||source.date<Date.now()-15*86400000)return null;
+    var links=sourceLinks(state,source);
+    if(links.length!==1)return null;
+    var ship=byId(state.shipments,links[0]);
+    if(!ship||!ship.pickupCode||ship.picked||ship.status!=='arrived'||shipmentLinkBlock(state,ship)
+      ||pickupStationDecision(state,source,ship)!=='code_time'||codeEvidenceConflict(state,source,ship))return null;
+    // Recommendation arrays are presentation-only and are absent on a later upload command.
+    var choices=sourceCandidates(state,source);
+    if(choices.length!==1||choices[0]!==ship||competingCodeSource(state,source,ship))return null;
+    var name=pairFragment(state,source),place=recognizeStation(state,name);
+    if(!name||place.id||place.ambiguous||!place.key||logistics.pickupAddressPlaceholder(name))return null;
+    var shipmentId=ship.remoteCanonicalId||ship.remoteId,times=sourceTimes(source),smsAt=times.sent||times.received;
+    if(!/^[A-Za-z0-9_-]{1,100}$/.test(shipmentId||''))return null;
+    var id='pair-'+hash(JSON.stringify([shipmentId,ship.pickupCycle&&ship.pickupCycle.remoteId,source.id,smsAt,name]));
+    if(smsAt>Date.now()||smsAt<Date.now()-15*86400000)return null;
+    return {id:id,sourceId:source.id,shipId:ship.id,shape:pairShape(state,name),smsAt:smsAt};
+  }
+  function suppressDuplicateCandidates(state) {
+    var queue=state.stationEnhancement,memory=queue.pairs;
+    if(!memory||memory.scope!==pairBinding(state)||!queue.pending.length)return;
+    var paired=Object.create(null);
+    memory.rows.forEach(function(row){paired[row.sourceId]=true;});
+    queue.pending=queue.pending.filter(function(item){
+      if(learnedStation(state,item.stationName))return false;
+      return !item.sourceIds||!item.sourceIds.length||!item.sourceIds.every(function(id){return paired[id];});
+    });
+  }
+  function collectStationPairs(state) {
+    var queue=state.stationEnhancement,scope=pairScope(state),now=Date.now();
+    if(queue.pairs&&queue.pairs.scope!==pairBinding(state))delete queue.pairs;
+    if(!scope&&!queue.pairs)return;
+    if(!queue.pairs)queue.pairs={scope:scope,rows:[],rules:[],expiresAt:0};
+    var memory=queue.pairs,seen=Object.create(null),disputed=Object.create(null);
+    if(!scope||memory.version!==state.stationRulesVersion||state.matchingFeedback.autoApply===false||state.matchingFeedback.enabled===false){
+      memory.rules=[];memory.expiresAt=0;
+    }
+    state.sources.forEach(function(source){
+      if(source.manualUnlinked||activeCorrection(state,source))disputed[pairShape(state,rawSourceStation(state,source))]=true;
+    });
+    memory.rows=memory.rows.filter(function(row){
+      var source=sourceFor(state,row.sourceId),ship=byId(state.shipments,row.shipId);
+      if(!row.withdraw&&(disputed[row.shape]||source&&(source.manualUnlinked||source.manualLinked||source.ignored||source.deleted
+        ||source.retiredCycleShipmentId||source.matchNeedsReview||activeCorrection(state,source)||ship&&activeCorrection(state,ship)))){
+        row.withdraw=true;row.ack=false;memory.rules=[];
+      }
+      var current=scope&&!row.ack&&!row.withdraw&&source&&ship&&pairObservation(state,source);
+      if(row.smsAt<now-90*86400000||scope&&!row.ack&&!row.withdraw&&(!current||current.id!==row.id))return false;
+      seen[row.id]=true;
+      return true;
+    });
+    if(!scope||state.matchingFeedback.enabled===false)return;
+    state.sources.forEach(function(source){
+      var row=pairObservation(state,source);
+      if(row&&!disputed[row.shape]&&!seen[row.id]&&memory.rows.length<1000){seen[row.id]=true;memory.rows.push(row);}
+    });
+  }
+  function pendingPairRows(state) {
+    var memory=state.stationEnhancement.pairs;
+    if(!memory||memory.scope!==pairScope(state))return [];
+    return memory.rows.filter(function(row){return !row.ack&&(row.withdraw||state.matchingFeedback.enabled!==false);});
+  }
+  function pairRefreshDue(state) {
+    var memory=state.stationEnhancement.pairs;
+    return memory&&memory.scope===pairScope(state)&&memory.rows.length&&memory.expiresAt<=Date.now()
+      &&state.matchingFeedback.enabled!==false&&state.matchingFeedback.autoApply!==false;
+  }
+  function stationPairBatch(state) {
+    var rows=pendingPairRows(state);
+    if(!rows.length&&!pairRefreshDue(state))return null;
+    rows.sort(function(a,b){return Number(!!b.withdraw)-Number(!!a.withdraw);});
+    return {items:rows.slice(0,20).map(function(row){
+      if(row.withdraw)return {id:'w-'+row.id,action:'withdraw'};
+      var source=sourceFor(state,row.sourceId),ship=byId(state.shipments,row.shipId);
+      return {id:row.id,action:'observe',shipmentId:ship.remoteCanonicalId||ship.remoteId,stationName:pairFragment(state,source),
+        smsAt:row.smsAt,code:sourceParsed(state,source).code};
+    })};
+  }
+  function acknowledgeStationPairs(state,reply) {
+    var memory=state.stationEnhancement.pairs;
+    if(!memory||memory.scope!==pairScope(state)||!reply||!Array.isArray(reply.acceptedIds)||!Array.isArray(reply.rules)
+      ||reply.rules.length>100||typeof reply.expiresAt!=='number'||reply.expiresAt>Date.now()+48*3600000)return;
+    if(reply.rules.some(function(r){
+      return !r||typeof r.stationId!=='string'||typeof r.cabinet!=='boolean'||typeof r.prefix!=='string'||!r.prefix
+        ||typeof r.suffix!=='string'||r.prefix.length+r.suffix.length>120||!r.cabinet&&r.suffix;
+    }))return;
+    memory.rows.forEach(function(row){
+      if(reply.acceptedIds.indexOf((row.withdraw?'w-':'')+row.id)>=0)row.ack=true;
+    });
+    if(memory.rows.some(function(row){return row.withdraw&&!row.ack;}))return;
+    memory.rules=clone(reply.rules);memory.expiresAt=reply.expiresAt;memory.version=state.stationRulesVersion;
   }
   // Human decisions are local overrides. Original SMS and platform evidence remain intact.
   function feedbackBinding(state) { return state.online.bound?(state.online.serviceKey||'')+'|'+state.online.deviceId:''; }
@@ -772,7 +984,8 @@ var PickCodeCore = (function () {
     if(wb&&shipment.waybillNo.toUpperCase()!==wb)return '短信运单号与该包裹不同';
     if(a&&b&&a!==b)return '短信快递公司与该包裹不同';
     if(correctionLocationConflict(state,source,shipment))return '短信取件位置与该包裹不同';
-    var station=sms?sms.station(shipment):shipmentStationMatch(state,sourceStation(state,source),shipment);
+    var station=pickupStationDecision(state,source,shipment,sms);
+    if(station==='code_override')return '手动修改的取件码与原取件码不同';
     if(station==='different')return '短信取件站点与该包裹不同';
     if(station==='review')return '短信取件站点存在规则歧义，请后台核对';
     if(station==='same'&&trustedArrival(shipment)&&codeCycleConflict(source,shipment))return '短信早于本次改投，请核对取件周期';
@@ -837,6 +1050,7 @@ var PickCodeCore = (function () {
     if(!checkedSms&&(matchConflict(state,source,shipment)||matchLinkReason(state,shipment,source,true)))return null;
     var address=checkedSms?checkedSms.address:sourceStation(state,source);
     var station=checkedSms?checkedSms.station(shipment):shipmentStationMatch(state,address,shipment);
+    if(station==='different'&&learnedStationMatch(state,source,address,shipment))station='same';
     if(station==='unknown'&&primary&&primaryDelta<=60000&&uniqueRegisteredPlaceholder(state,address,shipment))station='same';
     var carrier=recognizedCarrier(sourceParsed(state,source).express),sameCarrier=!!carrier&&carrier===recognizedCarrier(shipment.carrier),subLocation=sameSubLocation(state,address,shipment.station),evidence=['arrival_time'];
     if(station==='same')evidence.push('station');if(sameCarrier)evidence.push('carrier');if(subLocation)evidence.push('sub_location');
@@ -919,9 +1133,14 @@ var PickCodeCore = (function () {
       }
       if(sameCode){
         var uniqueCode=!source.countOnlyGroupId&&strong.length===1&&(Number(parsed.packageCount)||1)===1;
-        result.push({shipmentId:shipment.id,kind:'code',stationMatch:sms.station(shipment),deltaMs:delta,autoEligible:uniqueCode,
-          decisionReason:uniqueCode?'code':strong.length>1?'multiple_shipments':'multiple_pieces',evidence:['pickup_code'],
-          reason:uniqueCode?'取件码一致':'取件码一致，包裹数量需核对'});
+        // A different name only survived codeEvidenceConflict with verified arrival evidence.
+        var station=sms.station(shipment),byTime=station==='different';
+        var competing=byTime&&competingCodeSource(state,source,shipment);
+        var reason=byTime?'取件码一致，到站与短信相差不超过5分钟':'取件码一致';
+        result.push({shipmentId:shipment.id,kind:'code',stationMatch:station,deltaMs:delta,autoEligible:uniqueCode&&!competing,
+          decisionReason:competing?'multiple_sources':uniqueCode?'code':strong.length>1?'multiple_shipments':'multiple_pieces',
+          evidence:byTime?['pickup_code','arrival_time']:['pickup_code'],
+          reason:competing?'存在多条同码短信，需核对':uniqueCode?reason:'取件码一致，包裹数量需核对'});
         return;
       }
       if(code&&platformCode&&(waybillMatch||sms.links.indexOf(shipment.id)>=0||delta!==null&&delta<=1800000&&sms.station(shipment)==='same')){
@@ -1103,8 +1322,8 @@ var PickCodeCore = (function () {
   function boundShipment(state,s) { return !!(s&&boundRecord(state,s)&&boundOrder(state,byId(state.orders,s.orderId))); }
   function capability(state,name) { return (state.online.capabilities||[]).indexOf(name)>=0; }
   function refreshSavedSmsAddresses(state) {
-    if (state.pickupAddressVersion === 2) return;
-    state.shipments.forEach(restoreCachedCycleBoundary);
+    if (state.pickupAddressVersion === pickupAddressVersion) return;
+    if ((state.pickupAddressVersion || 0) < 2) state.shipments.forEach(restoreCachedCycleBoundary);
     var corrected = Object.create(null);
     state.sources.forEach(function(source) {
       if (!source.parsed || source.deleted || source.ignored) return;
@@ -1120,7 +1339,7 @@ var PickCodeCore = (function () {
       var change = corrected[item.sourceId];
       if (change && item.address === change.previous) item.address = change.address;
     });
-    state.pickupAddressVersion = 2;
+    state.pickupAddressVersion = pickupAddressVersion;
   }
   function extendState(state) {
     state.orders=state.orders||[]; state.shipments=state.shipments||[]; state.operations=state.operations||[];
@@ -1431,6 +1650,31 @@ var PickCodeCore = (function () {
     return {state:state,orders:entityIds(state.orders),shipments:entityIds(state.shipments),sources:entityIds(state.sources),
       retention:Object.create(null),codes:codes,waybills:waybills};
   }
+  // Only the new name exception must yield to another viable SMS. Ignore occupancy here so input order cannot break a tie.
+  function competingCodeSource(state,source,ship) {
+    if(state.sources.length<2)return false;
+    var index=matchingIndex;
+    if(!index.codeSources){
+      index.codeSources=Object.create(null);
+      state.sources.forEach(function(other){
+        if(other.ignored||other.deleted||other.manualUnlinked||other.retiredCycleShipmentId)return;
+        var parsed=sourceParsed(state,other);
+        if(parsed.kind==='pickup'&&validCode(parsed.code)){
+          (index.codeSources[parsed.code]||(index.codeSources[parsed.code]=[])).push(other);
+        }
+      });
+    }
+    return (index.codeSources[ship.pickupCode]||[]).some(function(other){
+      if(other===source)return false;
+      var item=sourceItem(state,other),links=other.linkedShipmentIds||[];
+      if(!item||item.isPicked||links.length&&links.indexOf(ship.id)<0)return false;
+      return !codeEvidenceConflict(state,other,ship);
+    });
+  }
+  function codeBindingBlocked(state,source,ship) {
+    if(codeEvidenceConflict(state,source,ship))return true;
+    return !!ship.pickupCode&&pickupStationDecision(state,source,ship)==='code_time'&&competingCodeSource(state,source,ship);
+  }
   function sourceCandidates(state,s) {
     var p=s.parsed||parse(s.body,state.rules);if(!p)return [];
     var wb=sourceWaybill(s.body),carrier=wb&&carrierKey(p.express),index=matchingIndex&&matchingIndex.state===state&&matchingIndex;
@@ -1525,7 +1769,10 @@ var PickCodeCore = (function () {
         var retainedIds=links.slice(),newCandidates=sourceCandidates(state,s);
         if(!s.manualLinked){
           var pieces=Number(sourceParsed(state,s).packageCount)||1;
-          var review=retainedIds.some(function(id){var linked=byId(state.shipments,id);return linked&&supportedShipmentPlatform(state,linked)&&!!codeEvidenceConflict(state,s,linked);})
+          var review=retainedIds.some(function(id){
+            var linked=byId(state.shipments,id);
+            return linked&&supportedShipmentPlatform(state,linked)&&codeBindingBlocked(state,s,linked);
+          })
             ||newCandidates.some(function(candidate){
               if(retainedIds.indexOf(candidate.id)>=0)return false;
               if(newCandidates.length>pieces&&supportedShipmentPlatform(state,candidate))return true;
@@ -1558,7 +1805,7 @@ var PickCodeCore = (function () {
         return;
       }
       var only=candidates.length===1&&groups.length===1&&count===1&&(!item||!item.isPicked),
-        conflict=only?codeEvidenceConflict(state,s,candidates[0]):null;
+        conflict=only&&!provenGroup&&codeBindingBlocked(state,s,candidates[0]);
       // Preserve established same-code, same-place groups and their anonymous pickup counts.
       if(legacy&&groups.length===1||provenGroup||only&&!conflict){
         mergeSource(state,s,candidates[0],false);
@@ -1613,8 +1860,12 @@ var PickCodeCore = (function () {
     if(cached&&cached.item===i)return cached.value;
     var value=clone(i),members=activeMembers(state,i),sources=i.sourceIds.map(function(id){return sourceFor(state,id);}).filter(Boolean);
     value.stationCorrection=publicCorrection(state,i);delete value.automaticStation;
-    var place=publicStation(state,i.address);value.stationCanonical=place.stationCanonical;value.stationCanonicalId=place.stationCanonicalId;value.stationSubLocation=place.stationSubLocation;value.stationDisplayName=place.stationDisplayName;
-    value.sources=sources.map(function(s){var parsed=sourceParsed(state,s),station=publicStation(state,sourceStation(state,s));return {sourceId:s.id,body:s.body,sender:s.sender,date:s.date,receivedAt:s.receivedAt||s.date,sentAt:s.sentAt||0,ignored:!!s.ignored,kind:s.kind,
+    var place=publicStation(state,i.address,true);
+    value.stationCanonical=place.stationCanonical;value.stationCanonicalId=place.stationCanonicalId;
+    value.stationSubLocation=place.stationSubLocation;value.stationDisplayName=place.stationDisplayName;
+    value.sources=sources.map(function(s){
+      var parsed=sourceParsed(state,s),station=publicStation(state,sourceStation(state,s),true);
+      return {sourceId:s.id,body:s.body,sender:s.sender,date:s.date,receivedAt:s.receivedAt||s.date,sentAt:s.sentAt||0,ignored:!!s.ignored,kind:s.kind,
       stationCanonical:station.stationCanonical,stationCanonicalId:station.stationCanonicalId,stationSubLocation:station.stationSubLocation,stationDisplayName:station.stationDisplayName,pickupCabinet:station.pickupCabinet,pickupCabinetConflict:station.pickupCabinetConflict,
       packageCount:Math.max(1,Math.min(50,Number(parsed.packageCount)||1)),address:sourceStation(state,s),company:parsed.express||'',linkedShipmentId:s.linkedShipmentId||'',linkedShipmentIds:sourceLinks(state,s),
       matchCandidates:s.matchCandidates||[],matchConflicts:s.matchConflicts||[],matchBasis:s.matchBasis||'',
@@ -2018,6 +2269,7 @@ var PickCodeCore = (function () {
   }
   function saveSnapshotMeta(online,snap,scope,importVersion,syncedAt) {
     var supported=['syncJobs','conditionalSync','orderRefresh','orderDateOverride','station_aliases_v1','pickup_completion_v1',
+      'station_pair_learning_v1',
       'pickup_confirmed_at_v1','matching_feedback_v1','station_rule_receipts_v1','recognition_workflow_v1','interaction_diagnostics_v1',
       'interaction_diagnostics_v2','interaction_core_failures_v1','pickup_cycles_v1','order_retention_v1',
       'normalized_shipments_v1','compact_snapshot_v1','shipment_details_v1',
@@ -2252,7 +2504,8 @@ var PickCodeCore = (function () {
       stationRules:clone(state.stationRules), stationChoices:stationChoices(state), matchingFeedback:matchingFeedbackSummary(state),
       stationEnhancement:{
         enabled:state.settings.stationEnhancement,
-        pendingCount:state.stationEnhancement.pending.filter(function(candidate){return candidateActive(state,candidate);}).length,
+        pendingCount:state.stationEnhancement.pending.filter(function(candidate){return candidateActive(state,candidate);}).length
+          +pendingPairRows(state).length+(pairRefreshDue(state)?1:0),
         lastUploadAt:state.stationEnhancement.lastUploadAt||0, lastError:state.stationEnhancement.lastError||''
       },
       reminders: reminders.sort(function (a,b) { return b.date-a.date; }), ignored: ignoredList.sort(function (a,b) { return b.date-a.date; }),
@@ -2327,6 +2580,8 @@ var PickCodeCore = (function () {
   }
   function metadataProjection(state,request,committed) {
     if(!committed||!committed.snapshot)return null;
+    var pairs=state.stationEnhancement&&state.stationEnhancement.pairs;
+    if(pairs&&pairs.expiresAt&&pairs.expiresAt<=Date.now()&&pairs.expiresAt>committed.at)return null;
     // Retention changes at China midnight; an older projection must be rebuilt.
     if(Math.floor((committed.at+8*3600000)/86400000)!==Math.floor((Date.now()+8*3600000)/86400000))return null;
     if(!state.online||!state.stationEnhancement||!Array.isArray(state.stationEnhancement.pending)||state.stationEnhancement.pending.length||!state.shipments||state.shipments.some(function(s){return !s.platformView;}))return null;
@@ -2399,7 +2654,7 @@ var PickCodeCore = (function () {
     var state = stateJson ? JSON.parse(stateJson) : initial();
     if (state.version !== 1) fail('数据版本不兼容，请保留备份');
     var request = JSON.parse(requestJson), action = request.action, p = request.payload || {}, now = Date.now(), item, source, rule;
-    if(committedJson&&state.pickupAddressVersion===2&&(action==='syncMeta'||action==='syncMetadata')){
+    if(committedJson&&state.pickupAddressVersion===pickupAddressVersion&&(action==='syncMeta'||action==='syncMetadata')){
       var projected=metadataProjection(state,request,JSON.parse(committedJson));
       if(projected)return JSON.stringify({state:state,result:projected});
     }
@@ -2450,10 +2705,11 @@ var PickCodeCore = (function () {
       });
     } else if(action==='stationCandidateBatch') {return JSON.stringify({state:state,result:stationCandidateBatch(state)});
     } else if(action==='stationCandidateAck') {
+      acknowledgeStationPairs(state,p.learning);
       var accepted=state.stationEnhancement.pending.filter(function(candidate){return (p.acceptedIds||[]).indexOf(candidate.id)>=0;}).map(function(candidate){return candidate.id;});
       state.stationEnhancement.pending=state.stationEnhancement.pending.filter(function(candidate){return accepted.indexOf(candidate.id)<0;});
       state.stationEnhancement.sentIds=unique(state.stationEnhancement.sentIds.concat(accepted)).slice(-1000);
-      if(accepted.length){state.stationEnhancement.lastUploadAt=timestamp(p.uploadedAt)||now;state.stationEnhancement.lastError='';}
+      if(accepted.length||p.learning){state.stationEnhancement.lastUploadAt=timestamp(p.uploadedAt)||now;state.stationEnhancement.lastError='';}
     } else if(action==='stationCandidateFailed') {if(state.settings.stationEnhancement)state.stationEnhancement.lastError='站点片段上传未完成，将在下次同步重试';
     } else if(action==='migratePackages') {
       if(!state.packagesMigrated){
@@ -2609,7 +2865,8 @@ var PickCodeCore = (function () {
     } else if (action === 'settings') { ['autoScan','widgetPrivacy','stationEnhancement','manualLearning'].forEach(function(k){if(p[k]!==undefined)state.settings[k]=!!p[k];});if(p.stationEnhancement===false){state.stationEnhancement.pending=[];state.stationEnhancement.lastError='';}
     } else if (action === 'clearTag') {state.items.forEach(function(i){i.tags=i.tags.filter(function(t){return t!==p.tag;});});
     } else if (action !== 'snapshot' && action !== 'migrate') fail('不支持的操作');
-    extendState(state);restoreStationProjection(state);refreshLocalLogistics(state);applyStationCorrections(state);reconcileOnline(state);applyStationCorrections(state);refreshStationCandidates(state);refreshMatchingFeedback(state);
+    extendState(state);restoreStationProjection(state);refreshLocalLogistics(state);applyStationCorrections(state);
+    reconcileOnline(state);applyStationCorrections(state);refreshStationCandidates(state);refreshMatchingFeedback(state);
     if(['snapshot','migrate','recognitionIssueAck','recognitionIssueFailed','matchingFeedbackAck','matchingFeedbackAttempt','matchingFeedbackFailed','stationCandidateAck','stationCandidateFailed','stationRuleReceiptAck'].indexOf(action)<0)refreshRecognitionIssues(state);
     return serializeSnapshot(state);
   }

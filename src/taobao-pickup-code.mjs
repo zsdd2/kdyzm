@@ -7,7 +7,7 @@ function normalizeWidth(value) {
     .replace(DASHES, '-');
 }
 
-function validCode(code) {
+export function validCode(code) {
   return /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(code)
     && /\d/.test(code)
     && code.length >= 3

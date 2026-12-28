@@ -109,12 +109,15 @@ public final class OnlineSyncManager {
         catch (IllegalArgumentException invalid) { return ""; }
     }
     private static String sessionKey(String base, String device, String epoch) {
+        return sha256(base + "\n" + device + "\n" + epoch);
+    }
+    static String sha256(String value) {
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest((base + "\n" + device + "\n" + epoch).getBytes(StandardCharsets.UTF_8));
-            StringBuilder result = new StringBuilder();
-            for (byte value : digest) result.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder result = new StringBuilder(64);
+            for (byte b : digest) result.append(Character.forDigit((b & 255) >>> 4, 16)).append(Character.forDigit(b & 15, 16));
             return result.toString();
-        } catch (java.security.NoSuchAlgorithmException unavailable) { throw new IllegalStateException("无法校验AI会话"); }
+        } catch (java.security.NoSuchAlgorithmException unavailable) { throw new IllegalStateException("无法计算校验值"); }
     }
     private void rotateAiSession() {
         sessionGeneration++;
@@ -1252,43 +1255,64 @@ public final class OnlineSyncManager {
             STATION_UPLOADS.execute(() -> uploadStationCandidates(generation, baseUrl, deviceId));
         } catch (Exception ignored) { stationUploadRunning = false; }
     }
-    private boolean sameStationSession(long generation, String baseUrl, String deviceId) throws Exception {
-        return generation == sessionGeneration && secrets.configured() && baseUrl.equals(metadata.getString("baseUrl", ""))
-                && deviceId.equals(metadata.getString("deviceId", "")) && stationCandidatesEnabled(store.committedUploadState());
+    private boolean sameStationSession(long generation, String baseUrl, String deviceId, long pairEpoch) throws Exception {
+        if (generation != sessionGeneration || !secrets.configured() || !baseUrl.equals(metadata.getString("baseUrl", ""))
+                || !deviceId.equals(metadata.getString("deviceId", ""))) return false;
+        JSONObject state = store.committedUploadState();
+        if (pairEpoch < 0) return stationCandidatesEnabled(state);
+        return pairEpoch == store.stationPairEpoch() && StationCandidateTransport.learningEnabled(state);
     }
     private void uploadStationCandidates(long generation, String baseUrl, String deviceId) {
+        long pairEpoch = -1;
+        String token = null;
         try {
-            JSONArray batch;
-            String token, lan, identity;
+            JSONObject sent;
+            String lan, identity;
             synchronized (this) {
-                if (!sameStationSession(generation, baseUrl, deviceId)) return;
-                batch = stationCandidateBatch(store.dispatch("stationCandidateBatch", new JSONObject()).optJSONArray("items"));
-                if (batch.length() == 0) return;
+                synchronized (store) {
+                    if (!sameStationSession(generation, baseUrl, deviceId, pairEpoch)) return;
+                    JSONObject local = store.dispatch("stationCandidateBatch", new JSONObject());
+                    sent = StationCandidateTransport.request(local, store.committedUploadState(), System.currentTimeMillis());
+                    if (sent == null) return;
+                    if (sent.has("learning")) pairEpoch = store.stationPairEpoch();
+                }
                 token = secrets.read();
                 lan = metadata.getString("lanBaseUrl", ""); identity = metadata.getString("serviceId", "");
             }
             // Optional enrichment never holds the session monitor or a SQLite transaction during network I/O.
-            JSONArray returned = bindingWriteClient(baseUrl, lan, identity, token).request("POST", "/v1/station-candidates",
-                    new JSONObject().put("items", batch), null).body.optJSONArray("acceptedIds");
+            OnlineClient client = bindingWriteClient(baseUrl, lan, identity, token);
             synchronized (this) {
-                completeStationUpload(generation, baseUrl, deviceId, batch, returned);
+                if (!sameStationSession(generation, baseUrl, deviceId, pairEpoch) || !token.equals(secrets.read())) return;
+            }
+            JSONObject returned = client.request("POST", "/v1/station-candidates", sent, null).body;
+            synchronized (this) {
+                if (generation == sessionGeneration && secrets.configured() && token.equals(secrets.read()))
+                    completeStationUpload(generation, baseUrl, deviceId, pairEpoch, sent, returned);
             }
         } catch (Exception ignored) {
             try {
                 synchronized (this) {
-                    if (sameStationSession(generation, baseUrl, deviceId)) store.dispatch("stationCandidateFailed", new JSONObject());
+                    synchronized (store) {
+                        if (sameStationSession(generation, baseUrl, deviceId, pairEpoch) && (token == null || token.equals(secrets.read())))
+                            store.dispatch("stationCandidateFailed", new JSONObject());
+                    }
                 }
             } catch (Exception unavailable) { /* Order synchronization and the retained queue remain independent. */ }
         } finally {
             synchronized (this) { stationUploadRunning = false; }
         }
     }
-    private synchronized void completeStationUpload(long generation, String baseUrl, String deviceId, JSONArray batch, JSONArray returned) throws Exception {
-        JSONArray accepted = acknowledged(batch, returned);
-        if (!sameStationSession(generation, baseUrl, deviceId) || accepted.length() == 0) return;
-        store.dispatch("stationCandidateAck", new JSONObject().put("acceptedIds", accepted).put("uploadedAt", System.currentTimeMillis()));
+    private synchronized void completeStationUpload(long generation, String baseUrl, String deviceId, long pairEpoch,
+                                                    JSONObject sent, JSONObject returned) throws Exception {
+        JSONObject ack = StationCandidateTransport.acknowledgement(sent, returned, System.currentTimeMillis());
+        if (ack == null) return;
+        synchronized (store) {
+            if (!sameStationSession(generation, baseUrl, deviceId, pairEpoch)) return;
+            store.dispatch("stationCandidateAck", ack);
+        }
         // One delayed return imports any new rules and drains the next batch. No progress means no immediate retry loop.
-        OnlineSyncScheduler.followupEnhancement(context, aiSessionKey());
+        if (ack.getJSONArray("acceptedIds").length() > 0 || ack.has("learning") && ack.getJSONObject("learning").getJSONArray("acceptedIds").length() > 0)
+            OnlineSyncScheduler.followupEnhancement(context, aiSessionKey());
     }
     private OnlineClient bindingWriteClient(String baseUrl, String lan, String identity, String token) {
         // The captured binding owns both the candidate and token. Probe outside the store/session transaction,
@@ -1300,23 +1324,7 @@ public final class OnlineSyncManager {
     static boolean stationCandidatesEnabled(JSONObject snapshot) {
         JSONObject settings = snapshot == null ? null : snapshot.optJSONObject("settings"), online = snapshot == null ? null : snapshot.optJSONObject("online");
         return settings != null && Boolean.TRUE.equals(settings.opt("stationEnhancement")) && online != null
-                && online.optBoolean("bound") && hasCapability(online, "station_aliases_v1");
-    }
-    static JSONArray stationCandidateBatch(JSONArray items) throws Exception {
-        JSONArray safe = new JSONArray();
-        if (items == null) return safe;
-        for (int i = 0; i < Math.min(items.length(), 20); i++) {
-            JSONObject item = items.optJSONObject(i);
-            if (item == null) throw invalidResponse();
-            String id = boundedText(item, "id", 100, true), name = boundedText(item, "stationName", 120, true);
-            String fragment = boundedText(item, "fragment", 400, true);
-            if (!id.matches("[A-Za-z0-9_-]{1,100}") || !"sms".equals(item.optString("source"))
-                    || (name + fragment).matches("(?is).*(?:https?://|www\\.|[0-9]{6,}|验证码|取件码|取货码|提货码|手机号|运单号|订单号).*") ) throw invalidResponse();
-            JSONObject value = new JSONObject().put("id", id).put("stationName", name).put("fragment", fragment).put("source", "sms");
-            if (item.has("region")) value.put("region", boundedText(item, "region", 120, false));
-            safe.put(value);
-        }
-        return safe;
+                && Boolean.TRUE.equals(online.opt("bound")) && hasCapability(online, "station_aliases_v1");
     }
     static JSONArray safeStationRules(JSONArray rules) throws Exception {
         if (rules == null || rules.length() > 1000) throw invalidResponse();
@@ -1553,5 +1561,5 @@ public final class OnlineSyncManager {
         String text = (String) value;
         return text.length() > max ? text.substring(0, max) : text;
     }
-    private static OnlineClient.Failure invalidResponse() { return new OnlineClient.Failure("invalid_response", "同步服务返回了无效数据"); }
+    static OnlineClient.Failure invalidResponse() { return new OnlineClient.Failure("invalid_response", "同步服务返回了无效数据"); }
 }

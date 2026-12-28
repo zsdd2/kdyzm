@@ -88,7 +88,7 @@
     {
       "path": "android/app/build.gradle",
       "size": 4146,
-      "sha256": "7d2b7679ab30607d2aad1e52e5fc551b7536a97701ee022c74622a9cff0088a6"
+      "sha256": "0fc012e43dba4f3ee490a3afc8bcd1fc39300ac5520aa1cc87d38154ced1ebb9"
     },
     {
       "path": "android/app/src/main/AndroidManifest.xml",
@@ -127,8 +127,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/AssistantStore.java",
-      "size": 20886,
-      "sha256": "cb7e29aad827efe0d4777450f026c47df039e08cda09b88ec88a9834fbcd4dd4"
+      "size": 21357,
+      "sha256": "a0ca8d55c1876676c8ed700bfde4b607958368e81d6a1e478553b69b791447c1"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/BackendRoutes.java",
@@ -192,8 +192,8 @@
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
-      "size": 111672,
-      "sha256": "3f2790b632a8a763e3c2e4bbcbd1f2e45f8f9cd28ac1768ee9110785ef865b50"
+      "size": 111858,
+      "sha256": "026684c1a0f39ed91f0862e635e4d0ac505fc01efe3a0d20b6907b076a3dc123"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
@@ -269,6 +269,11 @@
       "path": "android/app/src/main/java/local/pickcode/assistant/SmsScanner.java",
       "size": 5046,
       "sha256": "4bfb8b4a0bf537505eaad88530ad7535da8b982e691597aa2bc1f2264b93c6f2"
+    },
+    {
+      "path": "android/app/src/main/java/local/pickcode/assistant/StationCandidateTransport.java",
+      "size": 10067,
+      "sha256": "edc76c574d8c19f7276849e1cf57145da29f291e4ff9edf73b311c241a4b1aa6"
     },
     {
       "path": "android/app/src/main/java/local/pickcode/assistant/TrustedOrigin.java",
@@ -602,8 +607,8 @@
     },
     {
       "path": "core/pickcode-core.js",
-      "size": 234153,
-      "sha256": "4772c1d5cc20f4f4809bafb25a8642d9c17f526aa8be2c083d02e9366fef51f7"
+      "size": 250782,
+      "sha256": "30c9757788cc3aa229954100ca571423d330934a6d0e5aa5074d22a572bf2d4a"
     },
     {
       "path": "docs/android-install.md",
@@ -628,17 +633,17 @@
     {
       "path": "manifest.json",
       "size": 3242,
-      "sha256": "33c4eaf94ec56e74e7b2df4fdfffa4c0309c464ce3b9e0c73191dba802f4ae38"
+      "sha256": "dd1e183bba4bcf2710149636d386d6f9f54535cd6be9bd1a0ec0de67c038c65b"
     },
     {
       "path": "package-lock.json",
       "size": 263601,
-      "sha256": "744aa9378f3dbbb73c3924d0ce6065a49fcb95eafc387b9c42264176f2e7f450"
+      "sha256": "fe6c28b5be6f06c0f34b2eb183ad78e917c93e6285700da31ff29dce16540d10"
     },
     {
       "path": "package.json",
       "size": 2193,
-      "sha256": "d3193e5fad9cc52019023f7a556ef4ca48ba210a8b8a0db3d6b9bfdca15678f2"
+      "sha256": "11af21dae0007dda68e16728f63ac9d80b36861d7aa1856f4fb04d4d643901de"
     },
     {
       "path": "pages.json",

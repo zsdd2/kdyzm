@@ -31,6 +31,8 @@ public final class AssistantStore extends SQLiteOpenHelper {
     private long projectionAt;
     private volatile DisplayCache displayCache;
     private String committedState;
+    private String pairPolicy = "";
+    private long pairEpoch;
     private ShipmentRows stateRows, displayRows;
 
     private static final class DisplayCache {
@@ -123,6 +125,7 @@ public final class AssistantStore extends SQLiteOpenHelper {
         if (saved == null || saved.upload == null) return uploadState(snapshot());
         return new JSONObject(saved.upload);
     }
+    synchronized long stationPairEpoch() { return pairEpoch; }
     synchronized JSONArray queuedOperations() throws Exception {
         if (committedOnline().optInt("pendingCount", -1) == 0) return new JSONArray();
         DisplayCache saved = displayCache;
@@ -233,6 +236,7 @@ public final class AssistantStore extends SQLiteOpenHelper {
         JSONObject result;
         DisplayCache nextDisplay;
         String nextStateJson;
+        String nextPairPolicy;
         ShipmentRows nextStateRows = new ShipmentRows(), nextDisplayRows = new ShipmentRows();
         try {
             String state = measure(observer, "database_read", () -> readState(db));
@@ -257,6 +261,7 @@ public final class AssistantStore extends SQLiteOpenHelper {
             final long nextRevision = revision;
             nextDisplay = measure(observer, "projection", () -> displayValue(result, nextRevision));
             JSONObject nextState = output.getJSONObject("state");
+            nextPairPolicy = StationCandidateTransport.policy(nextState);
             nextStateJson = measure(observer, "persistence", () -> {
                 String root = nextStateRows.compact(ShipmentRows.STATE, nextState);
                 nextStateRows.persist(db, ShipmentRows.STATE, stateRows);
@@ -279,6 +284,11 @@ public final class AssistantStore extends SQLiteOpenHelper {
         } finally { measure(observer, "persistence", () -> { db.endTransaction(); return null; }); }
         // Publish only committed state, and never expose a mutable shared JSONObject to callers.
         committedState = nextStateJson;
+        // Re-enabling the same scope must not revive a receipt captured before consent was withdrawn.
+        if (!pairPolicy.equals(nextPairPolicy)) {
+            pairPolicy = nextPairPolicy;
+            pairEpoch++;
+        }
         stateRows = nextStateRows;
         snapshotCache = null;
         if (nextDisplay != null) {

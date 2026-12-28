@@ -77,7 +77,7 @@
       "source": "android/app/build.gradle",
       "target": "app-source/pickcode/android/app/build.gradle",
       "kind": "text",
-      "sha256": "7d2b7679ab30607d2aad1e52e5fc551b7536a97701ee022c74622a9cff0088a6"
+      "sha256": "0fc012e43dba4f3ee490a3afc8bcd1fc39300ac5520aa1cc87d38154ced1ebb9"
     },
     {
       "source": "android/app/src/main/AndroidManifest.xml",
@@ -125,7 +125,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/AssistantStore.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/AssistantStore.java",
       "kind": "text",
-      "sha256": "489863f9a45326331c13215fcf59d189c4ed6d1e2912096b77b1bc86a60297b6"
+      "sha256": "c5e29e18aece766a1fb921010cfb94d962696d93f4416b2f8a04d56ebd3f73fd"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/BackendRoutes.java",
@@ -203,7 +203,7 @@
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/OnlineSyncManager.java",
       "kind": "text",
-      "sha256": "3274e269601d42d0e0a41dcbcae05ee1fd1511ffb678916c49704917898ec463"
+      "sha256": "063b1b229ffb4d51557d659720fef033cbf7405766f5e058ca9a6c00a8e43bd3"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/OnlineSyncScheduler.java",
@@ -294,6 +294,12 @@
       "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/SmsScanner.java",
       "kind": "text",
       "sha256": "4bfb8b4a0bf537505eaad88530ad7535da8b982e691597aa2bc1f2264b93c6f2"
+    },
+    {
+      "source": "android/app/src/main/java/local/pickcode/assistant/StationCandidateTransport.java",
+      "target": "app-source/pickcode/android/app/src/main/java/local/pickcode/assistant/StationCandidateTransport.java",
+      "kind": "text",
+      "sha256": "edc76c574d8c19f7276849e1cf57145da29f291e4ff9edf73b311c241a4b1aa6"
     },
     {
       "source": "android/app/src/main/java/local/pickcode/assistant/TrustedOrigin.java",
@@ -701,7 +707,7 @@
       "source": "core/pickcode-core.js",
       "target": "app-source/pickcode/core/pickcode-core.js",
       "kind": "text",
-      "sha256": "431413d3424b6667860c66d59e135046d81cf0e95608c176d28ce34e3d39c5dd"
+      "sha256": "75bd8c4e27845f81e9d5d6cc688aba2bddb274eb50bdd84319053bb2576ed26d"
     },
     {
       "source": "docs/android-install.md",
@@ -737,19 +743,19 @@
       "source": "manifest.json",
       "target": "app-source/pickcode/manifest.json",
       "kind": "text",
-      "sha256": "82036f96b1f5ffb5dae2f0a1673aa72110c3ac9a628124d335cd128bb14df9d3"
+      "sha256": "e3fd44800939eea17fe5b811b6cec3ab928af76540a6bf185fd61f6644350b61"
     },
     {
       "source": "package-lock.json",
       "target": "app-source/pickcode/package-lock.json",
       "kind": "text",
-      "sha256": "ccd7baf490a0541327437459073ddfa6f2ded97d42dd0867fd44749626eced7c"
+      "sha256": "a38fb61a10d375cac74c26e018c45da84fda2b2900f04c1851661e16f69fc1c4"
     },
     {
       "source": "package.json",
       "target": "app-source/pickcode/package.json",
       "kind": "text",
-      "sha256": "8f2d290a34c5f8f0b5434fce5fc6f905ce082c948daf76fb123620c44357cd5f"
+      "sha256": "5c3e28ceb3b4b8c8e8881dd9b358949d6dcb0ca8dbff3deddd18c0cf164eb90f"
     },
     {
       "source": "pages.json",

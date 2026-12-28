@@ -186,6 +186,27 @@ AI 复用后台默认渠道、全局启用、共享调用额度与冷却，从�
 - 设备 `POST /v1/station-candidates`，`{items:[{id,stationName,fragment,source:'sms'}]}`，最多20项，只允许脱敏站名，返回 `acceptedIds` 供客户端确认。
 - 设备 `POST /v1/station-proposals`，`{stationName,otherStationName,subLocation?}`，兼容旧客户端的主动记忆名称关系入口；生成一个保留源→目标与柜号的候选，目标名称不拼入原文充当证据。返回结构保持 `{accepted,duplicates,rejected,acceptedIds,rejectedIds}`。设备不能直接写入共享别名、获取后台AI配置或其他人的候选。
 
+### 同码近时站名学习（`station_pair_learning_v1`）
+
+仅在设备已绑定、用户开启 `stationEnhancement` 且快照同时声明 `station_aliases_v1` 和 `station_pair_learning_v1` 时启用。
+设备沿用 `POST /v1/station-candidates`，请求扩展为 `{items,learning?:{items}}`，两组各最多 20 条。旧客户端或仅支持别名的后台仍用原格式。
+外层 `items:[]` 可单独上传学习记录。显式 `learning:{items:[]}` 请求刷新规则，省略 `learning` 时不交换学习数据。
+
+- 观测为 `{id,action:"observe",shipmentId,stationName,smsAt,codeProof}`。`id` 和 `shipmentId` 匹配 `[A-Za-z0-9_-]{1,100}`，观测 ID 不以 `w-` 开头。
+  Android 逐条核验脱敏站名（1 至 120 字符）、近 15 天的短信时间 `smsAt`（Unix 毫秒）和完整取件码，按字段白名单构造请求。
+  `codeProof` 是 UTF-8 字符串 `station-pair-v1\n${shipmentId}\n${code}` 的 SHA-256 小写十六进制摘要，`\n` 为换行。原码和短信正文不上传。
+- 撤回为 `{id:"w-<原观测ID>",action:"withdraw"}`，含前缀总长最多 100 字符。纠错后优先发送撤回。后台按设备及其家庭、账号授权范围和原观测 ID 去重，先收到撤回也保留标记，迟到的观测不能恢复它。
+- 响应保留原 `acceptedIds`，可另含 `learning:{acceptedIds,rules,expiresAt}`。两组只确认各自本批实际发出的 ID，确认表示已处理，包含核验后拒绝的观测。
+  未确认项留待重试。失败、会话或授权范围变更、开关或目录版本变化时，旧学习回执失效。学习规则无效不影响有效的普通候选回执。
+
+后台仅在 `enabled` 时收集新观测，关闭后仍处理撤回。后台用授权运单独立复核完整码摘要、当前取件周期和近 15 天内的原始物流或柜机到站证据，要求短信与到站相差不超过 5 分钟、目录目标唯一、无同码竞争或位置冲突。
+同一名称模式须跨至少两个上海自然日、三个不同运单，含柜号时还须至少两个不同柜号。达到门槛后才到站的新运单须独立验证通过。撤回、冲突或依据失效会冻结该模式。
+
+仅 `enabled` 和 `autoApply` 均开启时下发已验证规则，不写共享目录。每个授权范围最多保留 2,000 条学习记录，评估窗口 90 天。
+`rules` 最多 100 条，每条为 `{stationId,prefix,suffix,cabinet}`。前缀非空，前后缀合计最多 120 字符。`cabinet` 为布尔值，真时仅替换中间的数字柜号，假时后缀须为空且完整站名须一致。
+设备只在平台缺码、可信到站时间与短信相差不超过 5 分钟时用唯一命中的规则核对站名，仍检查人工修正、位置冲突和候选歧义。这类匹配不计入学习证据。
+`expiresAt` 为 Unix 毫秒，后台签发 24 小时有效期。Android 拒绝过期或超过 48 小时的规则，允许空规则配 `0` 清空。停用、换绑、授权范围或目录版本改变后停止使用旧规则。
+
 ### 人工匹配与站点修正反馈
 
 设备按反馈 ID 和版本记录接收结果。`accepted` 或同版本快照中的正常收据证明已送达。后续 `failed` 表示后台分析失败，保留提示且不重发。
@@ -382,6 +403,11 @@ App不再保存独立渠道选择，不采用列表第一项或本机旧密钥�
 只读白名单包括 `status`、`accounts`、`orders`、`orders/:id`、`recognition-tasks`、`recognition-review`、`station-feedback` 和 `interactions`。
 其他路径不可访问，写方法返回 405。管理员通过 `/v1/admin/diagnostic-tokens` 创建或列出凭据，通过 `DELETE /v1/admin/diagnostic-tokens/:id` 撤销。
 完整凭据仅创建时返回，最多 10 个有效凭据，仅摘要入库。订单查询分页、时间证据字段与错误码见 [diagnostic-api.md](docs/diagnostic-api.md)。
+
+`GET /v1/diagnostics/recognition-review` 每页附同一统计口径的 `stationLearning` 全量快照，字段为 `version:1,asOf,enabled,autoApply,totals,today,byPlatform,reasons`。
+`totals` 汇总观测、独立运单、收集、待验证、已验证、冻结、生效、独立验证成败、撤回及拒绝数。`today` 按上海自然日统计，`byPlatform` 按 `taobao/jd/pdd` 汇总观测和独立验证成败。
+快照不含站名、运单标识或摘要。日报不累加分页快照，缺失、跨日、统计不一致或未读完时不将未知数计为零。
+站点 AI 仅返回一个结果且 `finish_reason` 为 `length` 时，先于内容解析归类为 `OUTPUT_TRUNCATED`，不应用建议。`GET /v1/diagnostics/station-feedback` 的 `failureCategory` 将其与 `JSON_PARSE` 分列。
 
 后台每日03:00巡检独立于AI开关；AI建议和自动应用继续服从原配置与预算。时间与匹配建议固定格式见 `docs/recognition-workflow.md`，原文校验失败不得应用。规则已保存不代表问题已解决。
 

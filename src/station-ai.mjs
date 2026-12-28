@@ -96,8 +96,9 @@ function contentJson(response, { allowFence = false } = {}) {
     invalidStationSuggestion('SCHEMA_FIELDS', 'AI返回结构无效');
   const content = message.content;
   if (typeof content !== 'string' || content.length > 16000) invalidStationSuggestion('TYPE_MISMATCH', 'AI返回内容格式无效');
-  const fenced = allowFence ? /^```json[ \t]*\r?\n([\s\S]*?)\r?\n```$/.exec(content.trim()) : null;
-  try { return JSON.parse(fenced ? fenced[1] : content); }
+  const fenced = allowFence ? /^```json[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(content.trim()) : null;
+  const json = fenced?.[1] ?? content;
+  try { return JSON.parse(allowFence ? json.replace(/^\uFEFF/, '') : json); }
   catch { invalidStationSuggestion('JSON_PARSE', 'AI返回内容不是有效JSON'); }
 }
 
@@ -237,6 +238,8 @@ export class StationAiJobs {
         if (context.automatic && !this.automaticAllowed(this.stations.candidate(candidate.id))) {
           this.finishAnalysis(candidate.id, aiError('AI_AUTOMATIC_DISABLED')); continue;
         }
+        if (Array.isArray(response?.choices) && response.choices.length === 1 && response.choices[0]?.finish_reason === 'length')
+          invalidStationSuggestion('OUTPUT_TRUNCATED', 'AI返回因长度限制而截断');
         const result = validateStationSuggestion(this.stations.candidate(candidate.id), contentJson(response, { allowFence: true }), this.stations.stations());
         this.stations.recordAnalysis(candidate.id, { ...this.stations.candidate(candidate.id).analysis, finishedAt: this.now(), result, error: null });
         this.stations.recordSuggestion(candidate.id, result);

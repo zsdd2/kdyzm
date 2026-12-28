@@ -85,3 +85,41 @@ Invoke-RestMethod -Uri "$env:PICKCODE_BASE_URL/v1/diagnostics/status" -Headers $
 | `DELETE /v1/admin/diagnostic-tokens/:id` | `{revoked: true}`，立即撤销、幂等 |
 
 管理员会话、设备令牌和诊断凭据相互独立，不能互换使用。
+
+## 站名学习与日报排错
+
+`GET /v1/diagnostics/recognition-review` 的可选顶层字段 `stationLearning` 汇总同码近时的站名证据。
+`learning` 仍表示物流巡检。读取只做评估，不提交观察、不调用模型。站名学习汇总不含站名、取件码、运单、短信或设备标识。
+`version=1`，`asOf` 是服务端评估时刻的 Unix 毫秒值。`enabled` 与 `autoApply` 反映当前学习与自动应用开关。
+
+| 字段 | 统计方式 |
+| --- | --- |
+| `totals.observations` | 以后台首次记录时刻为准，取 `asOf` 前 90 × 24 小时内的证据，含起点。同一授权范围、同一站名模式下每张运单只计一次。冻结模式中的观察仍可计入。 |
+| `totals.distinctWaybills` | 整个窗口内跨模式去重的观察运单数。同一运单可以出现在多种模式中。 |
+| `totals.patterns` | 模式总数，分为收集中 `collecting`、待独立验证 `validating`、已验证 `validated` 和已冻结 `frozen`。 |
+| `totals.active` | 已验证模式中通过开关、授权及容量检查的可用数，已包含在 `validated` 内。设备是否收到和采用需另行核对。 |
+| `totals.holdoutPassed` / `holdoutFailed` | 达到样本门槛后新到站的不同运单，与目标站点一致或冲突的次数。它们属于观察的子集。 |
+| `totals.withdrawn` / `rejected` | 窗口内记录的撤回数和被拒数。两者和观察数可能重叠，不能相加推算上报量。 |
+| `today` | 北京时间当天零点至 `asOf`。观察、验证通过、验证失败、拒绝按后台首次记录日归属，撤回按撤回日归属。 |
+| `byPlatform` | `jd`、`taobao`、`pdd` 各自的窗口内 `observations`、`holdoutPassed` 和 `holdoutFailed`。 |
+| `reasons` | 按固定原因代码计数。既有单条证据的拒绝、重复，也有模式级的等待、冻结、禁用或容量限制，各项之和不能当作失败运单数。 |
+
+每页都返回整个汇总，只有 `samples` 随游标翻页。`scripts/recognition-audit.mjs` 核对每页的白名单字段并保留首份汇总。
+同一北京日期内 `asOf` 可以不同。日报增加 `day`、`status`、`available`、`complete` 和 `followup`，状态含义如下。
+
+- `available` 表示汇总完整，可读取零值。开关关闭时仍可核对历史证据。
+- `missing` 表示旧后台未提供该字段。`unavailable` 表示无法取得汇总、返回空值或版本不支持。两者均不输出计数，单独缺少此项不影响旧版复盘完成。
+- `incomplete` 表示续页中断、字段不完整、计数非法、复盘日期不符或分页内容变化。不输出部分计数，本轮不推进成功缓存。
+  若只有站名汇总异常，日报失败原因为 `STATION_LEARNING_INCOMPLETE`。读取错误保留原有失败分类。
+
+`errorTriage` 由本地日报生成。`followup` 列出排查建议。各来源覆盖范围不同，不能相加作为全天故障数。
+
+- `retainedAiReviews` 只统计复盘首页返回的识别建议，最多 100 条。`total` 含正常记录。`failures` 优先使用具体校验分类，
+  缺少分类时保留 `AI_INVALID_RESULT`。`fields` 只计白名单字段名。
+- `stationFeedback` 仅在全量复盘完整读完反馈后可用，否则为 `null`。`failedCandidates` 对北京时间近 15 个自然日内更新且仍失败的候选去重。
+  `jsonParseCandidates` 与 `truncatedCandidates` 分别统计 `JSON_PARSE` 和有明确长度截断证据的 `OUTPUT_TRUNCATED`。
+  `unlinkedFailedRows` 单列无法关联候选的失败记录。`reviewCandidates` 覆盖全部保留的待审候选，含窗口外待办。
+- `interactions.uniqueFailures` 按本轮读取的失败摘要去重。`uncorrelatedErrorRecords` 是缺少操作标识的错误记录数。
+  `coverageGap` 标明留存缺口。读取未完成时本项可为 `null`。ACK 仅能证明相应回执，不代表整轮同步成功或人工确认匹配。
+  `failureCodes` 按同一设备和操作的首份失败摘要分类；`failuresWithCursorCommit` 为同轮也收到提交成功的失败数。
+  `cappedFailures` 为同轮任一错误耗时触顶的失败数。两项均是失败子集，可能重叠。补报摘要可能早于阶段记录到达，不能用接收顺序判断发生顺序。

@@ -10,6 +10,7 @@ import { createSyncJobs } from './sync-jobs.mjs';
 import { StationStore, enqueuePlatformCandidates, enqueueStationProposal } from './stations.mjs';
 import { StationAiJobs } from './station-ai.mjs';
 import { MatchingFeedbackStore } from './matching-feedback.mjs';
+import { StationPairLearning } from './station-pair-learning.mjs';
 import { AiAssistance } from './ai-assistance.mjs';
 import { LogisticsAiJobs } from './logistics-ai.mjs';
 import { LogisticsDailyLearning } from './logistics-daily-learning.mjs';
@@ -73,6 +74,7 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
   const stations = new StationStore({ db: store.db, key: configuration.key, now, onRulesChanged: catalog => store.refreshStationRecognition(catalog) });
   store.getStationRules = () => stations.stationRules();
   const matchingFeedback = new MatchingFeedbackStore({ store, stations, now });
+  const stationPairs = new StationPairLearning({ store, stations, now });
   let jobs, recognitionAi;
   const recognition = new RecognitionWorkflow({ store, now, automaticEvents: scheduler, collectionResumeAt: quietUntil,
     requestOrder: (accountId, orderId) => jobs.request(accountId, orderId, { automatic: true }), analyze: task => recognitionAi.analyze(task),
@@ -267,7 +269,8 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
         if (diagnosticOrder) { send(res, 200, diagnosticApi.order(diagnosticOrder[1])); return; }
         if (path === '/v1/diagnostics/recognition-tasks') { send(res, 200, recognition.summary()); return; }
         if (path === '/v1/diagnostics/recognition-review') {
-          send(res, 200, recognitionApi.review({ limit: Number(url.searchParams.get('limit') ?? 100), after: Number(url.searchParams.get('after') ?? 0) })); return;
+          const review = recognitionApi.review({ limit: Number(url.searchParams.get('limit') ?? 100), after: Number(url.searchParams.get('after') ?? 0) });
+          send(res, 200, { ...review, stationLearning: stationPairs.evaluate().report }); return;
         }
         fail(404, 'NOT_FOUND', '诊断接口不存在');
       }
@@ -524,9 +527,13 @@ export function createService({ filename = ':memory:', encryptionKey, adminToken
         send(res, 200, { schemaVersion: 1, serviceId: configuration.serviceId, lanBaseUrl: configuration.lanBaseUrl }); return;
       }
       if (path === '/v1/station-candidates' && req.method === 'POST') {
-        const body = await bodyOf(req); onlyKeys(body, ['items']);
+        const body = await bodyOf(req); onlyKeys(body, ['items', 'learning']);
         const authorized = device(req); rate.check(`station-upload:${authorized.id}`, 12, 3600000);
-        send(res, 200, stations.enqueue(body.items, { deviceId: authorized.id, source: 'sms' })); return;
+        const result = stations.transaction(() => {
+          const learning = body.learning === undefined ? undefined : stationPairs.submit(authorized, body.learning);
+          return { ...stations.enqueue(body.items, { deviceId: authorized.id, source: 'sms' }), learning };
+        });
+        send(res, 200, result); return;
       }
       if (path === '/v1/station-proposals' && req.method === 'POST') {
         const body = await bodyOf(req); const authorized = device(req);
