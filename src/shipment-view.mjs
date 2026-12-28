@@ -1,7 +1,7 @@
 import './logistics-rules.js';
 import { hash } from './security.mjs';
 import { stationKey } from './station-text.mjs';
-import { stationLocationConflict } from './station-automation.mjs';
+import { stationLocationConflict, stationLocationLabel } from './station-automation.mjs';
 import { stationSubLocation } from '../public/station-location.js';
 import { extractCourierContacts } from './logistics-contacts.js';
 import { detectPickupCompletion, effectivePicked, pickupCompletionState } from './pickup-completion.mjs';
@@ -15,12 +15,7 @@ function stationView(value, catalog) {
   const selected = logistics.catalogStation(value, catalog);
   const target = catalog.find(item => item.id === selected.id);
   const alias = target && [{ name: target.name }, ...(target.aliases || [])].find(item => stationKey(item.name) === stationKey(value));
-  const key = stationKey(value);
-  const cabinet = /((?:[A-Za-z]+区|\d+区)?[A-Za-z0-9]+)号?(?:快递柜|自提柜|柜)/u.exec(key);
-  const gate = /([东南西北正侧后]{1,2})(?:大)?门/u.exec(key);
-  const building = /((?:[A-Za-z]+区|\d+区)?[A-Za-z0-9]+)(?:号楼|栋|幢)/u.exec(key);
-  const subLocation = stationSubLocation(alias?.subLocation || '')
-    || [gate ? `${gate[1]}门` : '', building ? `${building[1]}栋` : '', cabinet ? `${cabinet[1]}号柜` : ''].filter(Boolean).join(' ');
+  const subLocation = stationSubLocation(alias?.subLocation || '') || stationLocationLabel(value);
   const conflict = !!selected.ambiguous || stationLocationConflict(value, target?.name || '', subLocation);
   return { id: conflict ? '' : selected.id, name: conflict ? '' : selected.name, subLocation: conflict ? '' : subLocation, rawName: value || '',
     displayName: !conflict && selected.name || value || '', conflict };

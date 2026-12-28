@@ -3,12 +3,13 @@ import { stationSubLocation } from '../public/station-location.js';
 
 const placeParts = value => {
   const parts = new Map();
-  for (const match of stationKey(value).matchAll(/((?:[A-Za-z]+区|\d+区)?[A-Za-z0-9]+)(号?(?:快递柜|自提柜|柜)|卡|号楼|栋|幢|号门)/gu)) {
+  const normalized = stationKey(value).replace(/[−﹘﹣]/gu, '-');
+  for (const match of normalized.matchAll(/((?:[A-Za-z]+区|\d+区)?[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)(号?(?:快递柜|自提柜|柜)|卡|号楼|栋|幢|号门)/gu)) {
     const kind = /柜/u.test(match[2]) ? '号柜' : /楼|栋|幢/u.test(match[2]) ? '栋' : match[2];
     if (!parts.has(kind)) parts.set(kind, new Set());
     parts.get(kind).add(match[1].toUpperCase());
   }
-  for (const match of stationKey(value).matchAll(/([东南西北正侧后]{1,2})(?:大)?门/gu)) {
+  for (const match of normalized.matchAll(/([东南西北正侧后]{1,2})(?:大)?门/gu)) {
     if (!parts.has('方位门')) parts.set('方位门', new Set());
     parts.get('方位门').add(match[1]);
   }
@@ -20,6 +21,12 @@ const distinctive = value => {
 };
 
 export const stationLocationConflict = (...values) => [...placeParts(values.join('，')).values()].some(parts => parts.size > 1);
+
+export function stationLocationLabel(value) {
+  const parts = placeParts(value);
+  return ['方位门', '栋', '号柜'].filter(kind => parts.has(kind))
+    .map(kind => parts.get(kind).values().next().value + (kind === '方位门' ? '门' : kind)).join(' ');
+}
 
 // AI selects a target; this independent check only accepts a unique literal identity.
 // Similar names, new stations and guesses remain reviewable suggestions.

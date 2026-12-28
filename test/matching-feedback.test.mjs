@@ -15,7 +15,7 @@ const withoutEvidenceKeys = snapshot => ({
     return { ...shipment, platformView };
   }),
 });
-async function fixture(t, { aiRequest, platform = 'taobao' } = {}) {
+async function fixture(t, { aiRequest, platform = 'taobao', pickupCode = '' } = {}) {
   let time = NOW, calls = [];
   const service = createService({ encryptionKey: 'ab'.repeat(32), adminToken: ADMIN, fixture: true, scheduler: false, now: () => time,
     aiRequest: async request => { calls.push(request); const input = JSON.parse(JSON.parse(request.body).messages[1].content);
@@ -27,7 +27,7 @@ async function fixture(t, { aiRequest, platform = 'taobao' } = {}) {
   const credential = pair(), device = service.store.device(credential.token);
   service.store.importResult(account.id, { orders: [{ platformOrderId: 'order-1', title: '合成包裹', orderDate: NOW - 86400000 }], shipments: [
     { platformOrderId: 'order-1', waybillNo: 'SYNTHETIC-WAYBILL', carrier: '圆通', status: 'arrived', station: '海棠小区驿站', stationSource: 'platform_event',
-      arrivalAt: NOW - 3600000, arrivalAtSource: 'platform_event', arrivalAtPrecision: 'second', updatedAt: NOW }], warnings: [] });
+      arrivalAt: NOW - 3600000, arrivalAtSource: 'platform_event', arrivalAtPrecision: 'second', pickupCode, updatedAt: NOW }], warnings: [] });
   const shipment = service.store.snapshot(device).shipments[0];
   service.stations.saveStation('target', { name: '海棠小区驿站' });
   const sample = extra => ({ id: 'sample-1', revision: 1, action: 'upsert', kind: 'station_correction', stationName: '海棠兔喜2号柜',
@@ -241,6 +241,46 @@ for (const { name, supplied, expectedStatus } of [
   assert.equal(candidate.feedback.otherStationName, station);
   assert.equal(candidate.feedback.targetStationId, 'target');
   assert.equal(candidate.feedback.verified, expectedStatus === 'pending');
+});
+
+test('manual matching verifies the PDD cabinet sent to the device without changing its catalog owner', async t => {
+  const f = await fixture(t, { platform: 'pdd', pickupCode: '2号柜246810' });
+  const { store, stations } = f.service;
+  const stored = store.shipment(f.shipment.id);
+  const base = store.shipmentView(stored);
+  const [sent] = store.snapshot(f.device).shipments;
+  assert.equal(stored.pickupCode, '2号柜246810');
+  assert.equal(base.station.rawName, '海棠小区驿站');
+  assert.equal(sent.pickupCode, '246810');
+  assert.equal(sent.platformView.station.rawName, '海棠小区驿站 2号柜');
+  const match = f.sample({ kind: 'manual_match', reason: 'manual_match', shipmentId: stored.id,
+    otherStationName: sent.platformView.station.rawName, targetStationId: '' });
+  const [receipt] = f.submit(match).items;
+  assert.equal(receipt.status, 'pending', receipt.reasonCode);
+  const candidate = stations.candidate(receipt.candidateId);
+  assert.equal(candidate.feedback.verified, true);
+  assert.equal(candidate.feedback.otherStationName, base.station.rawName);
+  assert.equal(candidate.feedback.targetStationId, 'target');
+  assert.deepEqual(store.shipmentView(stored), base);
+  const legacy = f.submit({ ...match, id: 'legacy', otherStationName: stored.station });
+  assert.equal(legacy.items.find(item => item.id === 'legacy').candidateId, receipt.candidateId);
+  for (const fields of [
+    { id: 'wrong-cabinet', otherStationName: '海棠小区驿站 3号柜' },
+    { id: 'wrong-station', otherStationName: '杏花小区驿站 2号柜' },
+    { id: 'conflicting-source', stationName: '海棠兔喜3号柜', subLocation: '3号柜' },
+  ]) {
+    const result = f.submit({ ...match, ...fields }).items.find(item => item.id === fields.id);
+    assert.equal(result.reasonCode, 'SHIPMENT_STATION_MISMATCH', fields.id);
+    assert.equal(stations.candidate(result.candidateId).feedback.verified, false);
+  }
+});
+
+test('a mixed pickup code on JD cannot verify a PDD-style cabinet suffix', async t => {
+  const f = await fixture(t, { platform: 'jd', pickupCode: '2号柜246810' });
+  assert.equal(f.shipment.station, '海棠小区驿站');
+  const [receipt] = f.submit(f.sample({ kind: 'manual_match', reason: 'manual_match', shipmentId: f.shipment.id,
+    otherStationName: '海棠小区驿站 2号柜' })).items;
+  assert.equal(receipt.reasonCode, 'SHIPMENT_STATION_MISMATCH');
 });
 
 test('missing source or unmatched logistics is retained for review without an AI call', async t => {

@@ -209,6 +209,7 @@ var PickCodeCore = (function () {
     });
     var cabinetStation=!found.length&&logistics.cabinetSuffix(key)?logistics.catalogStation(text(value,200),state.stationRules):null;
     var result=found.length===1?found[0]:{id:cabinetStation&&cabinetStation.id||'',name:cabinetStation&&cabinetStation.name||'',region:'',subLocation:'',location:location};
+    result.ambiguousSuffix=!!(cabinetStation&&cabinetStation.ambiguous);
     result.key=key;result.ambiguous=found.length>1||!!result.conflicting||!!(cabinetStation&&cabinetStation.ambiguous)||!key&&!!location.cabinet;
     result.subLocation=result.subLocation.replace(/[0-9０-９零〇一二两三四五六七八九十]+\s*卡/g,'').replace(/\s+/g,' ').trim()
       ||[location.gate,location.building?location.building+'栋':'',location.cabinet].filter(Boolean).join(' ');
@@ -229,10 +230,10 @@ var PickCodeCore = (function () {
   function cabinetLocations(value) {
     var cache=snapshotIndex&&snapshotIndex.cabinets,key=text(value,400);
     if(cache&&cache[key])return cache[key];
-    var normalized=stationWidth(value,400),found=[],match;
-    var pattern=/((?:[A-Za-z]{1,3}区|[0-9]{1,2}区)?(?:[A-Za-z]{1,3}\d{0,4}|[0-9]{1,4}|[零〇一二两三四五六七八九十]{1,3}))\s*号?\s*(?:快递柜|自提柜|柜)/g;
+    var normalized=stationWidth(value,400).replace(/\s*[-－—–−﹘﹣]\s*/g,'-'),found=[],match;
+    var pattern=/((?:[a-z]{1,3}区|\d{1,2}区)?(?:[a-z]{1,3}\d{0,4}|\d{1,4}|[零〇一二两三四五六七八九十]{1,3})(?:-[a-z0-9]{1,6})*)\s*号?\s*(?:快递柜|自提柜|柜)/gi;
     while((match=pattern.exec(normalized))){
-      if(match.index&&/[A-Za-z0-9]/.test(normalized.charAt(match.index-1)))continue;
+      if(match.index&&/[A-Za-z0-9-]/.test(normalized.charAt(match.index-1)))continue;
       var identifier=match[1].replace(/\s/g,'').toUpperCase(),label=/^[A-Z]{1,3}$/.test(identifier)?identifier+'柜':locationNumbers(identifier+'号柜');
       if(found.indexOf(label)<0)found.push(label);
     }
@@ -301,12 +302,14 @@ var PickCodeCore = (function () {
     var cycle=ensurePickupCycle(state,ship),binding=state.pickupBindings.filter(function(b){return b.sourceId===source.id&&b.shipmentId===ship.id&&b.cycleId===cycle.id;})[0];
     if(!binding){binding={id:newId(state,'binding-'),sourceId:source.id,shipmentId:ship.id,cycleId:cycle.id,pieceIndex:sourceLinks(state,source).length+1,method:manual?'manual':'automatic',evidence:source.matchBasis||'source_match',createdAt:Date.now()};state.pickupBindings.push(binding);}
     if(manual)binding.method='manual';
+    if(binding.method==='automatic'&&ship.pickupCode&&pickupStationDecision(state,source,ship)==='code_locker')binding.evidence='code_locker';
     if(manual||!binding.status)bindingStatus(binding,'confirmed',manual?'user_confirmed':'unique_evidence');
     projectSourceBindings(state,source);
   }
   function projectSourceBindings(state,source) {
     var links=sourceLinks(state,source),rows=state.pickupBindings.filter(function(b){return b.sourceId===source.id&&links.indexOf(b.shipmentId)>=0&&(b.status==='confirmed'||b.status==='review_required');});
     source.linkedShipmentIds=links;source.linkedShipmentId=links[0]||'';
+    source.lockerOnly=rows.some(function(b){return b.evidence==='code_locker';});
     if(rows.length){source.manualLinked=rows.every(function(b){return b.method==='manual';});source.manualUnlinked=false;source.matchNeedsReview=rows.some(function(b){return b.status==='review_required';});}
   }
   function migratePickupBindings(state) {
@@ -413,21 +416,38 @@ var PickCodeCore = (function () {
     if(!at||Math.abs(at-ship.arrivalAt)>300000||!supportedShipmentPlatform(state,ship))return false;
     return !logistics.uncertainSmsArrival(source.body)&&!beforeOrder(state,source,ship)&&!codeCycleConflict(source,ship);
   }
-  function stationNameDifferenceOnly(state,address,ship) {
-    if(activeCorrection(state,ship)||platformStationUncertain(ship))return false;
+  // PDD appends the locker after resolving the shop. A sibling locker in the catalog can block suffix lookup.
+  // Only reconstruct a unique server-confirmed base, never an ambiguous exact alias or a guessed address.
+  function projectedLockerBase(state,ship,place,remote) {
+    if(!place.ambiguousSuffix||!remote||!remote.id||ship.platformView.deliveryMode!=='locker')return null;
+    var order=byId(state.orders,ship.orderId),suffix=logistics.cabinetSuffix(place.key);
+    if(!order||order.platform!=='pdd'||!suffix||!place.pickupCabinet||ship.platformView.quality.station.state!=='known')return null;
+    if(cabinetDisplay([remote.subLocation]).pickupCabinet!==place.pickupCabinet)return null;
+    var base=recognizeStation(state,place.key.slice(0,-suffix.length));
+    return !base.ambiguous&&!base.pickupCabinetConflict&&base.id===remote.id?base:null;
+  }
+  function stationCodeBasis(state,address,ship) {
+    if(activeCorrection(state,ship)||platformStationUncertain(ship))return '';
     var left=recognizeStation(state,address),right=recognizeStation(state,ship.station),remote=ship.platformView&&ship.platformView.station;
-    if(left.ambiguous||right.ambiguous||left.pickupCabinetConflict||right.pickupCabinetConflict)return false;
-    if(unique([left.id,right.id,remote&&remote.id]).length>1||locationConflict(left.location,right.location))return false;
-    return !logistics.catalogLocationConflict([address,left.name,left.ruleSubLocation,ship.station,right.name,right.ruleSubLocation,
-      remote&&remote.name,remote&&remote.displayName,platformLocation(ship)]);
+    if(left.ambiguous||left.pickupCabinetConflict||right.pickupCabinetConflict)return '';
+    var suffixReview=right.ambiguous;
+    if(suffixReview)right=projectedLockerBase(state,ship,right,remote);
+    if(!right||locationConflict(left.location,right.location)||right.id&&remote&&remote.id&&right.id!==remote.id)return '';
+    if(logistics.catalogLocationConflict([address,left.name,left.ruleSubLocation,ship.station,right.name,right.ruleSubLocation,
+      remote&&remote.name,remote&&remote.displayName,platformLocation(ship)]))return '';
+    if(!suffixReview&&unique([left.id,right.id,remote&&remote.id]).length<=1)return 'code_time';
+    // These are two independent observations. Never use a cabinet supplied only by an alias as corroboration.
+    var smsCabinet=cabinetDisplay([address]).pickupCabinet;
+    return smsCabinet&&smsCabinet===cabinetDisplay([ship.station]).pickupCabinet?'code_locker':'';
   }
   function pickupStationDecision(state,source,ship,sms) {
     var address=sms?sms.address:sourceStation(state,source);
     var station=sms?sms.station(ship):shipmentStationMatch(state,address,ship);
     if(station==='different'&&!ship.pickupCode&&learnedStationMatch(state,source,address,ship))return 'same';
-    if(station!=='different'||!ship.pickupCode||!codeAndArrivalAgree(state,source,ship))return station;
+    if((station!=='different'&&station!=='review')||!ship.pickupCode||!codeAndArrivalAgree(state,source,ship))return station;
     if(editedCodeConflict(state,source,ship))return 'code_override';
-    return !activeCorrection(state,source)&&stationNameDifferenceOnly(state,address,ship)?'code_time':station;
+    if(activeCorrection(state,source))return station;
+    return stationCodeBasis(state,address,ship)||station;
   }
   function editedCodeConflict(state,source,ship) {
     var owner=sourceItem(state,source),index=matchingIndex&&matchingIndex.state===state&&matchingIndex;
@@ -592,7 +612,7 @@ var PickCodeCore = (function () {
     return name.indexOf(sourceParsed(state,source).code)>=0?'':name;
   }
   function pairObservation(state,source) {
-    if(source.ignored||source.deleted||source.manualLinked||source.manualUnlinked||source.matchNeedsReview||source.retiredCycleShipmentId
+    if(source.lockerOnly||source.ignored||source.deleted||source.manualLinked||source.manualUnlinked||source.matchNeedsReview||source.retiredCycleShipmentId
       ||source.countOnlyGroupId||activeCorrection(state,source)||source.date<Date.now()-15*86400000)return null;
     var links=sourceLinks(state,source);
     if(links.length!==1)return null;
@@ -634,7 +654,7 @@ var PickCodeCore = (function () {
     });
     memory.rows=memory.rows.filter(function(row){
       var source=sourceFor(state,row.sourceId),ship=byId(state.shipments,row.shipId);
-      if(!row.withdraw&&(disputed[row.shape]||source&&(source.manualUnlinked||source.manualLinked||source.ignored||source.deleted
+      if(!row.withdraw&&(disputed[row.shape]||source&&(source.lockerOnly||source.manualUnlinked||source.manualLinked||source.ignored||source.deleted
         ||source.retiredCycleShipmentId||source.matchNeedsReview||activeCorrection(state,source)||ship&&activeCorrection(state,ship)))){
         row.withdraw=true;row.ack=false;memory.rules=[];
       }
@@ -900,11 +920,14 @@ var PickCodeCore = (function () {
     var items=state.recognitionIssues.items,index=items.indexOf(row);
     if(index>=0)items.splice(index,1);
   }
-  // Refresh on business mutations only. Rendering a snapshot or retrying an upload is not a recognition attempt.
-  function refreshRecognitionIssues(state) {
+  // An upgrade can create a link or restore one under review. A read must never create a new failure or retry.
+  function refreshRecognitionIssues(state,resolutionsOnly) {
     if(!recognitionEnabled(state))return;
+    var rows=recognitionRows(state),bySource=Object.create(null);
+    if(resolutionsOnly&&!rows.some(function(row){return row.payload.state==='unresolved';}))return;
+    rows.forEach(function(row){bySource[row.localSourceId]=row;});
     var binding=feedbackBinding(state),active=state.shipments.filter(function(ship){return recognitionShipment(state,ship);});
-    recognitionRows(state).forEach(function(row){
+    if(!resolutionsOnly)rows.forEach(function(row){
       var source=sourceFor(state,row.localSourceId);
       if(source&&!source.deleted&&!source.ignored&&!source.manualUnlinked||row.payload.state==='withdrawn')return;
       if(localIssueOnly(row))return discardLocalIssue(state,row);
@@ -913,10 +936,13 @@ var PickCodeCore = (function () {
       row.observedAt=Date.now();row.fingerprint='withdrawn';row.acknowledged=false;delete row.remote;
     });
     state.sources.forEach(function(source){
-      var parsed=sourceParsed(state,source),item=sourceItem(state,source),row=recognitionRows(state).filter(function(value){return value.localSourceId===source.id;})[0];
+      var row=bySource[source.id];
+      if(resolutionsOnly&&(!row||row.payload.state!=='unresolved'||source.matchNeedsReview||!source.linkedShipmentId))return;
+      var parsed=sourceParsed(state,source),item=sourceItem(state,source);
       if(source.deleted||source.ignored||source.manualUnlinked||parsed.kind!=='pickup'||!item||item.isPicked)return;
       var links=sourceLinks(state,source).filter(function(id){return active.some(function(ship){return ship.id===id;});}),resolved=links.length>=Math.max(1,Number(parsed.packageCount)||1)&&!source.matchNeedsReview;
       if(resolved&&!row)return;
+      if(resolutionsOnly&&!resolved)return;
       // A resolution requires an existing report. Keep the local match but retire an unsent problem.
       if(resolved&&localIssueOnly(row))return discardLocalIssue(state,row);
       var recommendations=source.matchCandidates||[],ids=unique(recommendations.concat(source.matchConflicts||[]).map(function(value){return value.shipmentId;}));
@@ -1133,11 +1159,11 @@ var PickCodeCore = (function () {
       }
       if(sameCode){
         var uniqueCode=!source.countOnlyGroupId&&strong.length===1&&(Number(parsed.packageCount)||1)===1;
-        // A different name only survived codeEvidenceConflict with verified arrival evidence.
-        var station=sms.station(shipment),byTime=station==='different';
+        // A directory disagreement can survive the preceding check only with independent locker evidence.
+        var station=sms.station(shipment),byTime=station==='different'||station==='review';
         var competing=byTime&&competingCodeSource(state,source,shipment);
         var reason=byTime?'取件码一致，到站与短信相差不超过5分钟':'取件码一致';
-        result.push({shipmentId:shipment.id,kind:'code',stationMatch:station,deltaMs:delta,autoEligible:uniqueCode&&!competing,
+        result.push({shipmentId:shipment.id,kind:'code',stationMatch:station,deltaMs:delta,autoEligible:uniqueCode&&!competing&&!source.manualUnlinked,
           decisionReason:competing?'multiple_sources':uniqueCode?'code':strong.length>1?'multiple_shipments':'multiple_pieces',
           evidence:byTime?['pickup_code','arrival_time']:['pickup_code'],
           reason:competing?'存在多条同码短信，需核对':uniqueCode?reason:'取件码一致，包裹数量需核对'});
@@ -1673,7 +1699,8 @@ var PickCodeCore = (function () {
   }
   function codeBindingBlocked(state,source,ship) {
     if(codeEvidenceConflict(state,source,ship))return true;
-    return !!ship.pickupCode&&pickupStationDecision(state,source,ship)==='code_time'&&competingCodeSource(state,source,ship);
+    var basis=ship.pickupCode&&pickupStationDecision(state,source,ship);
+    return (basis==='code_time'||basis==='code_locker')&&competingCodeSource(state,source,ship);
   }
   function sourceCandidates(state,s) {
     var p=s.parsed||parse(s.body,state.rules);if(!p)return [];
@@ -2867,7 +2894,9 @@ var PickCodeCore = (function () {
     } else if (action !== 'snapshot' && action !== 'migrate') fail('不支持的操作');
     extendState(state);restoreStationProjection(state);refreshLocalLogistics(state);applyStationCorrections(state);
     reconcileOnline(state);applyStationCorrections(state);refreshStationCandidates(state);refreshMatchingFeedback(state);
-    if(['snapshot','migrate','recognitionIssueAck','recognitionIssueFailed','matchingFeedbackAck','matchingFeedbackAttempt','matchingFeedbackFailed','stationCandidateAck','stationCandidateFailed','stationRuleReceiptAck'].indexOf(action)<0)refreshRecognitionIssues(state);
+    var passive=['snapshot','migrate','recognitionIssueAck','recognitionIssueFailed','matchingFeedbackAck','matchingFeedbackAttempt',
+      'matchingFeedbackFailed','stationCandidateAck','stationCandidateFailed','stationRuleReceiptAck'].indexOf(action)>=0;
+    if(!passive||state.recognitionIssues.items.length)refreshRecognitionIssues(state,passive);
     return serializeSnapshot(state);
   }
   return { dispatch:dispatch, parse:parse, builtins:builtins, validateRule:validateRule, validateCandidate:validateCandidate, validCode:validCode };

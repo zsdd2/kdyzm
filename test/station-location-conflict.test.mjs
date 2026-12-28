@@ -6,7 +6,8 @@ import { projectShipmentView } from '../src/shipment-view.mjs';
 import { Store } from '../src/store.mjs';
 import { NOW, ARRIVAL, arrivalEvent, completedEvent } from './fixtures/recognition-reliability.mjs';
 
-const conflicts = [['A1号柜', 'B1号柜'], ['1号楼', '2栋'], ['1号快递柜', '2柜'], ['A区1号柜', 'B区1号柜']];
+const conflicts = [['A1号柜', 'B1号柜'], ['1号楼', '2栋'], ['1号快递柜', '2柜'], ['A区1号柜', 'B区1号柜'],
+  ['A-2号柜', 'B-2号柜'], ['1-2号柜', '2-2号柜'], ['2号柜', 'A－2号柜']];
 for (const [one, two] of conflicts) test(`location identity rejects ${one} versus ${two} before AI review`, () => {
   const source = `合成花园${one}`, target = `合成花园${two}`;
   assert.equal(stationLocationConflict(source, target), true);
@@ -43,7 +44,7 @@ for (const platform of ['taobao', 'pdd', 'jd']) test(`${platform} Store and view
     sync([arrivalEvent(platform, source)]);
     const single = store.snapshot(['fixture']).shipments.find(item => item.waybillNo === `SYNTHETIC-${index}`);
     assert.equal(single.arrivalAt, ARRIVAL); assert.equal(single.platformView.quality.arrivalTime.state, 'known');
-    if (index === 0) assert.equal(single.platformView.station.subLocation, 'A1号柜');
+    if (one.endsWith('号柜')) assert.equal(single.platformView.station.subLocation, one);
     sync(events);
     const full = store.snapshot(['fixture']).shipments.find(item => item.waybillNo === `SYNTHETIC-${index}`);
     assert.equal(full.arrivalAt, 0); assert.equal(full.platformView.quality.arrivalTime.reasonCode, 'STATION_CONFLICT');

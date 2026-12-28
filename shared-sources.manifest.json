@@ -77,7 +77,7 @@
       "source": "android/app/build.gradle",
       "target": "app-source/pickcode/android/app/build.gradle",
       "kind": "text",
-      "sha256": "0fc012e43dba4f3ee490a3afc8bcd1fc39300ac5520aa1cc87d38154ced1ebb9"
+      "sha256": "071bfa4dc678c8ed6dae868f7e20081f17ade27867fddf8b473a4ad59556af7a"
     },
     {
       "source": "android/app/src/main/AndroidManifest.xml",
@@ -707,7 +707,7 @@
       "source": "core/pickcode-core.js",
       "target": "app-source/pickcode/core/pickcode-core.js",
       "kind": "text",
-      "sha256": "75bd8c4e27845f81e9d5d6cc688aba2bddb274eb50bdd84319053bb2576ed26d"
+      "sha256": "e2ea773aa3b66a06f8665b6c4e9dad074e7e8281ec2d52f8b2c62e44b06c40b8"
     },
     {
       "source": "docs/android-install.md",
@@ -743,19 +743,19 @@
       "source": "manifest.json",
       "target": "app-source/pickcode/manifest.json",
       "kind": "text",
-      "sha256": "e3fd44800939eea17fe5b811b6cec3ab928af76540a6bf185fd61f6644350b61"
+      "sha256": "139a0e4eced1d5adf495168884abf013242ae381e1b0ab92604c9fb2431e64c5"
     },
     {
       "source": "package-lock.json",
       "target": "app-source/pickcode/package-lock.json",
       "kind": "text",
-      "sha256": "a38fb61a10d375cac74c26e018c45da84fda2b2900f04c1851661e16f69fc1c4"
+      "sha256": "38b48fea4b33d504c24ecc0d185f2830086a68b324278bf5e33c07e8bf264767"
     },
     {
       "source": "package.json",
       "target": "app-source/pickcode/package.json",
       "kind": "text",
-      "sha256": "5c3e28ceb3b4b8c8e8881dd9b358949d6dcb0ca8dbff3deddd18c0cf164eb90f"
+      "sha256": "6b1bda5efb533c43880d3056f303c000a77c461af8120916e2c06faec1824ee9"
     },
     {
       "source": "pages.json",
@@ -935,7 +935,7 @@
       "source": "server/src/logistics-rules.js",
       "target": "app-source/pickcode/server/src/logistics-rules.js",
       "kind": "text",
-      "sha256": "223562d41ee41a63b99c7ccbaa18535dddae052f69e0cca37006c712964e71c8"
+      "sha256": "02be4859fb591ec1f297fc0100ebeeb50bc864d80743cf73f2ee0adc49c54c81"
     },
     {
       "source": "services/ai-service-view.js",
@@ -3311,7 +3311,7 @@
       "source": "server/src/logistics-rules.js",
       "target": "src/logistics-rules.js",
       "kind": "text",
-      "sha256": "223562d41ee41a63b99c7ccbaa18535dddae052f69e0cca37006c712964e71c8"
+      "sha256": "02be4859fb591ec1f297fc0100ebeeb50bc864d80743cf73f2ee0adc49c54c81"
     },
     {
       "source": "server/test/release-docs.test.mjs",

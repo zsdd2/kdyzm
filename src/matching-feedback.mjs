@@ -23,6 +23,15 @@ const safeCandidate = (stations, id) => {
   try { return stations.candidate(id); } catch (error) { if (error.status === 404) return null; throw error; }
 };
 
+function matchesPddCabinet(store, shipment, suppliedKey, ...locations) {
+  if (!shipment?.pickupCode || !suppliedKey || store.order(shipment.orderId)?.platform !== 'pdd') return false;
+  // Reuse the device projection with its arrival, completion and split-waybill guards. Only verify the device spelling.
+  const { shipments } = store.collectionRows(shipment.accountId, shipment.orderId);
+  const sent = shipments.find(row => row.id === shipment.id);
+  return !!sent?.pickupCode && sent.pickupCode !== shipment.pickupCode && stationKey(sent.station) === suppliedKey
+    && !stationLocationConflict(sent.station, ...locations);
+}
+
 // Device-owned receipts outlive parcel completion. Candidates may share identical
 // evidence, but withdrawing one receipt must never remove another device's sample.
 export class MatchingFeedbackStore {
@@ -252,13 +261,15 @@ export class MatchingFeedbackStore {
     // Verify against server-owned evidence, including the projection sent to the device.
     const otherStationName = projectedOther || storedOther;
     const suppliedKey = stationKey(suppliedOther);
-    const matchesOther = [otherStationName, storedOther].some(value => value === suppliedOther || suppliedKey && suppliedKey === stationKey(value));
     const catalog = this.stations.stationRules().stations;
     const logistics = globalThis.PickCodeLogistics;
     const owner = projected?.conflict ? null : logistics.catalogStation(otherStationName, catalog);
     const resolvedTarget = targetStationId || owner?.id || '';
     const source = logistics.catalogStation(stationName, catalog);
     const selectedTarget = this.stations.station(resolvedTarget);
+    const matchesOther = [otherStationName, storedOther].some(value => value === suppliedOther || suppliedKey && suppliedKey === stationKey(value))
+      || input.kind === 'manual_match' && projectedOther
+        && matchesPddCabinet(this.store, shipment, suppliedKey, storedOther, stationName, subLocation, selectedTarget?.name);
     const locationConflict = stationLocationConflict(stationName, subLocation, otherStationName, selectedTarget?.name);
     const sourceKnown = source.id && source.id === resolvedTarget;
     const exactSource = selectedTarget && [selectedTarget.name, ...selectedTarget.aliases.map(alias => alias.name)]

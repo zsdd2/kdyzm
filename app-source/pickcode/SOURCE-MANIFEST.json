@@ -88,7 +88,7 @@
     {
       "path": "android/app/build.gradle",
       "size": 4146,
-      "sha256": "0fc012e43dba4f3ee490a3afc8bcd1fc39300ac5520aa1cc87d38154ced1ebb9"
+      "sha256": "071bfa4dc678c8ed6dae868f7e20081f17ade27867fddf8b473a4ad59556af7a"
     },
     {
       "path": "android/app/src/main/AndroidManifest.xml",
@@ -607,8 +607,8 @@
     },
     {
       "path": "core/pickcode-core.js",
-      "size": 250782,
-      "sha256": "30c9757788cc3aa229954100ca571423d330934a6d0e5aa5074d22a572bf2d4a"
+      "size": 253075,
+      "sha256": "32191af515b3ccc9cd12c5192a245792ec83595b12eb880252a2b11fbe02bfc4"
     },
     {
       "path": "docs/android-install.md",
@@ -633,17 +633,17 @@
     {
       "path": "manifest.json",
       "size": 3242,
-      "sha256": "dd1e183bba4bcf2710149636d386d6f9f54535cd6be9bd1a0ec0de67c038c65b"
+      "sha256": "32244e3c4700ced1033a62ff17287c1e3c56f0971ee1e31cab9b6854439c3350"
     },
     {
       "path": "package-lock.json",
       "size": 263601,
-      "sha256": "fe6c28b5be6f06c0f34b2eb183ad78e917c93e6285700da31ff29dce16540d10"
+      "sha256": "a04cc9e5bb1899cf6377034129cc2fe23aab951147e5f54d581c30e8b71cfc6a"
     },
     {
       "path": "package.json",
       "size": 2193,
-      "sha256": "11af21dae0007dda68e16728f63ac9d80b36861d7aa1856f4fb04d4d643901de"
+      "sha256": "fd12a094afe50795c388ccad6302a7ff40e1f5d42c144cf241da6c42f371c982"
     },
     {
       "path": "pages.json",
@@ -792,8 +792,8 @@
     },
     {
       "path": "server/src/logistics-rules.js",
-      "size": 34281,
-      "sha256": "223562d41ee41a63b99c7ccbaa18535dddae052f69e0cca37006c712964e71c8"
+      "size": 34428,
+      "sha256": "02be4859fb591ec1f297fc0100ebeeb50bc864d80743cf73f2ee0adc49c54c81"
     },
     {
       "path": "services/ai-service-view.js",

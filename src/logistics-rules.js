@@ -267,7 +267,7 @@ var PickCodeLogistics = (function () {
   function catalogStationKey(value) {
     var digits = {'零':0,'〇':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
     value = text(value); if (value.normalize) value = value.normalize('NFKC');
-    value = value.replace(/[！-～]/g, function (character) { return String.fromCharCode(character.charCodeAt(0) - 65248); }).replace(/[－—–]/g, '-');
+    value = value.replace(/[！-～]/g, function (character) { return String.fromCharCode(character.charCodeAt(0) - 65248); }).replace(/[－—–−﹘﹣]/g, '-');
     return value.replace(/[零〇一二两三四五六七八九十]+(?=卡|号(?:柜|快递柜|自提柜|楼|门)|栋|幢)/g, function (number) {
       if (number.indexOf('十') >= 0) { var parts = number.split('十'); return String((parts[0] ? digits[parts[0]] : 1) * 10 + (parts[1] ? digits[parts[1]] : 0)); }
       return number.split('').map(function (character) { return digits[character]; }).join('');
@@ -276,9 +276,10 @@ var PickCodeLogistics = (function () {
   function catalogLocationConflict(values) {
     var seen = {}, conflict = false;
     values.forEach(function (value) {
-      var key = catalogStationKey(value), pattern = /((?:[A-Za-z]{1,3}区|\d{1,2}区)?[A-Za-z0-9]{1,6})(号?(?:快递柜|自提柜|柜)|卡|号楼|栋|幢)|([东南西北正侧后]{1,2})(?:大)?门/g, match, kind, location;
+      var key = catalogStationKey(value), match, kind, location;
+      var pattern = /((?:[a-z]{1,3}区|\d{1,2}区)?[a-z0-9]{1,6}(?:-[a-z0-9]{1,6})*)(号?(?:快递柜|自提柜|柜)|卡|号楼|栋|幢|号门)|([东南西北正侧后]{1,2})(?:大)?门/gi;
       while ((match = pattern.exec(key))) {
-        kind = match[3] ? 'gate' : /柜/.test(match[2]) ? 'cabinet' : /卡/.test(match[2]) ? 'card' : 'building';
+        kind = match[3] ? 'gate' : match[2] === '号门' ? 'gateNumber' : /柜/.test(match[2]) ? 'cabinet' : /卡/.test(match[2]) ? 'card' : 'building';
         location = match[3] || match[1].toUpperCase();
         if (seen[kind] && seen[kind] !== location) conflict = true;
         seen[kind] = location;
@@ -300,7 +301,7 @@ var PickCodeLogistics = (function () {
   // Strip only a complete, bounded cabinet label. Never split a longer identifier or a zone prefix.
   function cabinetSuffix(value) {
     var key = catalogStationKey(value);
-    var match = /(?:^|[^A-Za-z0-9])((?:(?:[A-Za-z]{1,3}|\d{1,2})区)?(?:[A-Za-z]{1,3}\d{0,4}|\d{1,4})号?(?:快递柜|自提柜|柜))$/.exec(key);
+    var match = /(?:^|[^a-z0-9-])((?:(?:[a-z]{1,3}|\d{1,2})区)?(?:[a-z]{1,3}\d{0,4}|\d{1,4})(?:-[a-z0-9]{1,6})*号?(?:快递柜|自提柜|柜))$/i.exec(key);
     if (!match) return '';
     var base = key.slice(0, -match[1].length);
     return /[A-Za-z0-9]区$/.test(base) ? '' : match[1];
@@ -313,7 +314,8 @@ var PickCodeLogistics = (function () {
       found = entries.filter(function (entry) { return entry.key === base; });
       // An explicit cabinet variant is stronger evidence than a station-only match.
       if (found.length && entries.some(function (entry) {
-        return entry.key.indexOf(base) === 0 && /^(?:(?:[A-Za-z]{1,3}|\d{1,2})区)?[A-Za-z0-9]{1,6}号?(?:快递柜|自提柜|柜)$/.test(entry.key.slice(base.length));
+        var variant = entry.key.indexOf(base) === 0 && entry.key.slice(base.length);
+        return variant && /^(?:(?:[a-z]{1,3}|\d{1,2})区)?[a-z0-9]{1,6}(?:-[a-z0-9]{1,6})*号?(?:快递柜|自提柜|柜)$/i.test(variant);
       })) return { id: '', name: '', ambiguous: true };
     }
     found.forEach(function (entry) {
